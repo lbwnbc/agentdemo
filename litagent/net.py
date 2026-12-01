@@ -1,16 +1,91 @@
-"""网络访问基础设施：限速、磁盘缓存、带重试的 JSON 请求。
+"""网络访问基础设施：代理探测、限速、磁盘缓存、带重试的 JSON 请求。
 
 文献检索工具（第 5 步）统一走这里，避免每个工具各写一套重试和缓存。
+arXiv 在国内直连容易超时：默认探测本机 Clash 的混合端口（7897/7890/7898/1080），
+也可以用 LITAGENT_PROXY 显式指定（设为 off 强制直连）。
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import socket
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
+
+CLASH_PORTS = (7897, 7890, 7898, 1080)
+PROXY_ENV_KEYS = (
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+)
+PROBE_TTL = 30.0
+_probe_state = {"checked_at": 0.0, "proxy": None}
+_probe_lock = threading.Lock()
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def _port_open(port, host="127.0.0.1", timeout=0.25):
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _normalize(raw):
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    return raw if "://" in raw else "http://" + raw
+
+
+def detect_proxy():
+    """返回代理 URL（如 http://127.0.0.1:7897），None 表示直连。
+
+    优先级：LITAGENT_PROXY > 标准代理环境变量 > 本机 Clash 端口探测。
+    LITAGENT_PROXY=off/none/0/false 时强制直连。
+    """
+    raw = os.environ.get("LITAGENT_PROXY", "").strip()
+    if raw.lower() in ("off", "none", "0", "false"):
+        return None
+    if raw:
+        return _normalize(raw)
+    for key in PROXY_ENV_KEYS:
+        value = os.environ.get(key)
+        if value:
+            return _normalize(value)
+
+    now = time.monotonic()
+    with _probe_lock:
+        if now - _probe_state["checked_at"] < PROBE_TTL:
+            return _probe_state["proxy"]
+        proxy = None
+        for port in CLASH_PORTS:
+            if _port_open(port):
+                proxy = "http://127.0.0.1:{}".format(port)
+                break
+        _probe_state["checked_at"] = now
+        _probe_state["proxy"] = proxy
+        return proxy
+
+
+def proxy_map(url=""):
+    """requests 的 proxies 参数；本机地址不走代理。"""
+    host = urlsplit(url).hostname if url else None
+    if host in LOCAL_HOSTS:
+        return None
+    proxy = detect_proxy()
+    if not proxy:
+        return None
+    return {"http": proxy, "https": proxy}
 
 
 class HttpError(Exception):
@@ -109,7 +184,11 @@ class HttpClient:
                 self.limiter.wait()
             try:
                 response = self.session.get(
-                    url, params=params, headers=headers, timeout=self.timeout
+                    url,
+                    params=params,
+                    headers=headers,
+                    timeout=self.timeout,
+                    proxies=proxy_map(url),
                 )
             except requests.RequestException as exc:
                 last_error = exc

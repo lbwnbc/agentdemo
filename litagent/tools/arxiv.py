@@ -11,6 +11,7 @@ from pathlib import Path
 
 from litagent.net import DiskCache, HttpClient, HttpError, RateLimiter
 from litagent.tools.base import Tool
+from litagent.venues import classify_paper
 
 API_URL = "https://export.arxiv.org/api/query"
 USER_AGENT = "litagent-demo/0.1 (+https://github.com/lbwnbc/agentdemo)"
@@ -47,11 +48,18 @@ def build_search_query(query, category=None):
     query = " ".join(str(query or "").split())
     if not query:
         raise ValueError("query 不能为空")
-    if ":" in query:
+    # 只有以已知字段前缀开头才当高级语法；否则 "LLM: a survey" 这类
+    # 自然语言里的冒号会被误当成 arXiv 语法，导致 0 结果。
+    fields = ("all", "ti", "abs", "au", "cat", "co", "jr", "rn", "id")
+    head = query.split(":", 1)[0].strip().lower() if ":" in query else ""
+    if head in fields:
         expression = query
     else:
-        terms = ['all:"{}"'.format(term) for term in query.split()]
-        expression = " AND ".join(terms)
+        terms = [term.strip(":：,，;；") for term in query.split()]
+        terms = [term for term in terms if term]
+        if not terms:
+            raise ValueError("query 不能为空")
+        expression = " AND ".join('all:"{}"'.format(term) for term in terms)
     if category:
         expression = "{} AND cat:{}".format(expression, category)
     return expression
@@ -105,6 +113,10 @@ def parse_arxiv_feed(xml_text):
                 "abs_url": abs_url or "https://arxiv.org/abs/{}".format(arxiv_id),
                 "pdf_url": pdf_url or "https://arxiv.org/pdf/{}".format(arxiv_id),
                 "doi": entry.findtext("arxiv:doi", default=None, namespaces=NS),
+                "journal_ref": entry.findtext(
+                    "arxiv:journal_ref", default=None, namespaces=NS
+                ),
+                "comment": entry.findtext("arxiv:comment", default=None, namespaces=NS),
             }
         )
     return {"total": _parse_total(root), "entries": entries}
@@ -137,6 +149,8 @@ def search_arxiv(query, max_results=5, category=None, sort_by="relevance", start
     except HttpError as exc:
         return _error_payload(exc)
     parsed = parse_arxiv_feed(xml_text)
+    for entry in parsed["entries"]:
+        classify_paper(entry)
     return {
         "status": "ok",
         "query": query,
@@ -163,6 +177,7 @@ def get_arxiv_paper(arxiv_id):
         return {"status": "not_found", "arxiv_id": arxiv_id}
     paper = parsed["entries"][0]
     paper["status"] = "ok"
+    classify_paper(paper)
     return paper
 
 

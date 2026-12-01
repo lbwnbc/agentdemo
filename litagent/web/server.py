@@ -13,24 +13,49 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from litagent.config import PROJECT_ROOT, _load_dotenv, load_settings
+from litagent.config import (
+    PROJECT_ROOT,
+    _load_dotenv,
+    env_settings,
+    load_config,
+    load_settings,
+    save_config,
+    settings_file,
+)
 from litagent.llm.openai_compat import OpenAICompatClient
-from litagent.run_spec import resolve
+from litagent.naming import survey_title, topic_label
+from litagent.run_spec import PRESETS, resolve
 from litagent.survey import read_index
 from litagent.tools import build_default_registry
 from litagent.types import AgentEvent
-from litagent.workflow import WorkflowError, run_workflow
-from litagent.workspace import workspace_root
+from litagent.workflow import WorkflowCancelled, WorkflowError, run_workflow
+from litagent.workspace import (
+    delete_session,
+    read_session_meta,
+    session_path,
+    workspace_root,
+    write_session_meta,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PHASES = ("plan", "collect", "outline", "report")
+
+
+def _mask_key(key):
+    """密钥只回传首尾 4 位，避免页面拿到明文。"""
+    key = str(key or "")
+    if not key:
+        return ""
+    return key[:4] + "…" + key[-4:] if len(key) > 8 else "已配置"
 SURVEY_PHASES = ("plan", "collect")
 MODE_PHASES = {"deep": PHASES, "survey": SURVEY_PHASES}
 ARTIFACTS = {
@@ -105,20 +130,21 @@ def read_artifacts(session):
     for key, (filename, _) in ARTIFACTS.items():
         path = base / filename
         paths[key] = str(path) if path.exists() else ""
+    usage = _read_json(base / "usage.json") or {}
     return {
-        "topic": "",
+        "topic": usage.get("topic", ""),
         "session": session,
         "plan": plan,
         "evidence": evidence,
         "outline": outline,
         "report": report,
         "issues": [],
-        "usage": {},
+        "usage": usage,
         "stages": [],
         "paths": paths,
         "stats": {
-            "tokens": 0,
-            "steps": 0,
+            "tokens": usage.get("total_tokens", 0),
+            "steps": usage.get("steps", 0),
             "evidence": len(evidence),
             "issues": 0,
         },
@@ -126,13 +152,39 @@ def read_artifacts(session):
     }
 
 
+def _session_has_artifacts(path):
+    base = path / "workflow"
+    return (
+        (base / "plan.json").exists()
+        or (base / "evidence.jsonl").exists()
+        or (base / "report.md").exists()
+        or (path / "surveys").exists()
+        or (path / "session.jsonl").exists()
+    )
+
+
 def list_sessions():
     root = workspace_root()
     items = []
     if not root.exists():
         return items
+    now = time.time()
     for path in root.iterdir():
         if not path.is_dir():
+            continue
+        meta = read_session_meta(path.name)
+        temporary = bool(meta.get("temporary"))
+        has_artifacts = _session_has_artifacts(path)
+        if temporary and not has_artifacts:
+            # 新建后一直没发言的临时会话：超过 2 小时自动清理。
+            try:
+                age = now - path.stat().st_mtime
+            except OSError:
+                age = 0
+            if age > 7200:
+                delete_session(path.name)
+                continue
+        if not has_artifacts and not temporary:
             continue
         base = path / "workflow"
         report = base / "report.md"
@@ -149,6 +201,8 @@ def list_sessions():
         items.append(
             {
                 "name": path.name,
+                "title": meta.get("title") or path.name,
+                "temporary": temporary,
                 "plan": (base / "plan.json").exists(),
                 "outline": (base / "outline.md").exists(),
                 "report": report.exists(),
@@ -193,15 +247,26 @@ def list_surveys(session):
         survey_id = entry.get("survey_id")
         if not survey_id or not SURVEY_ID_RE.match(str(survey_id)):
             continue
+        target_min = entry.get("target_min")
+        target_max = entry.get("target_max")
+        if not target_min:
+            # 旧清单没有写入档位下限，按 mode/level 从预设补齐。
+            preset = PRESETS.get((entry.get("mode"), entry.get("level")))
+            if preset:
+                target_min, target_max = preset[0], preset[1]
         items.append(
             {
                 "survey_id": survey_id,
                 "topic": entry.get("topic") or "",
+                "title": entry.get("title") or survey_title(entry.get("topic") or ""),
                 "mode": entry.get("mode") or "survey",
                 "level": entry.get("level") or "",
                 "count": entry.get("count") or 0,
                 "status": entry.get("status") or "",
+                "stopped": bool(entry.get("stopped")),
                 "shortfall": entry.get("shortfall") or 0,
+                "target_min": int(target_min or 0),
+                "target_max": int(target_max or 0),
                 "max_level": entry.get("max_level") or "",
                 "created_at": entry.get("created_at") or "",
             }
@@ -224,6 +289,27 @@ def read_survey(session, survey_id):
         raise ValueError("清单不存在：{}".format(survey_id))
     papers = _read_jsonl_any(surveys_paths(session) / survey_id / "papers.jsonl")
     return entry, papers
+
+
+def delete_survey(session, survey_id):
+    """删除单份清单：先摘掉索引，再删目录；只允许当前会话下的合法 id。"""
+    survey_id = str(survey_id or "").strip()
+    if not SURVEY_ID_RE.match(survey_id):
+        raise ValueError("清单 id 不合法")
+    root = surveys_paths(session)
+    index = read_index(root)
+    items = index.get("surveys") or []
+    remaining = [item for item in items if item.get("survey_id") != survey_id]
+    if len(remaining) == len(items):
+        raise ValueError("清单不存在：{}".format(survey_id))
+    index["surveys"] = remaining
+    (root / "index.json").write_text(
+        json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    target = (root / survey_id).resolve()
+    if target.parent == root.resolve() and target.is_dir():
+        shutil.rmtree(target, ignore_errors=True)
+    return {"survey_id": survey_id}
 
 
 def _describe_event(event, tool_names):
@@ -302,8 +388,18 @@ class Job:
         self.result = None
         self.error = None
         self.done = False
+        self.stopped = False
         self.created = time.time()
+        self._cancel = threading.Event()
         self._cond = threading.Condition()
+
+    def request_stop(self):
+        """请求停止：由工作流在阶段/轮次边界检查。"""
+        self.stopped = True
+        self._cancel.set()
+
+    def should_stop(self):
+        return self._cancel.is_set()
 
     def push(self, payload):
         with self._cond:
@@ -337,6 +433,7 @@ class Job:
             "survey_ids": list(self.spec.survey_ids),
             "stages": dict(self.stages),
             "done": self.done,
+            "stopping": self.stopped,
             "error": self.error,
         }
 
@@ -384,7 +481,7 @@ class JobManager:
             if status == "start":
                 current_phase["name"] = name
                 active_phase["name"] = name
-            elif status in ("done", "failed", "degraded", "skipped"):
+            elif status in ("done", "failed", "degraded", "skipped", "stopped"):
                 if active_phase["name"] == name:
                     active_phase["name"] = None
             payload = {
@@ -405,6 +502,7 @@ class JobManager:
                 on_event=on_event,
                 on_phase=on_phase,
                 resume=job.resume,
+                should_stop=job.should_stop,
             )
             job.result = {
                 "topic": result.topic,
@@ -431,8 +529,21 @@ class JobManager:
                     "issues": len(result.issues),
                 },
                 "source": "run",
+                "stopped": bool(result.survey and result.survey.get("stopped")),
             }
-            job.push({"kind": "finished", "ok": True, "stats": job.result["stats"]})
+            job.push(
+                {
+                    "kind": "finished",
+                    "ok": True,
+                    "stopped": job.result["stopped"],
+                    "stats": job.result["stats"],
+                }
+            )
+        except WorkflowCancelled as exc:
+            # 深度模式中途停止：已完成的阶段产物保留，当前阶段产物已在
+            # run_workflow 里丢弃，这里只负责收尾事件。
+            job.stopped = True
+            job.push({"kind": "finished", "ok": False, "stopped": True, "error": str(exc)})
         except Exception as exc:
             if isinstance(exc, WorkflowError):
                 job.error = str(exc)
@@ -483,19 +594,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == "/api/status":
             return self._send_json(self._status())
+        if route == "/api/settings":
+            return self._send_json(self._settings_info())
         if route == "/api/sessions":
             return self._send_json({"ok": True, "sessions": list_sessions()})
         if route == "/api/surveys":
-            session = safe_session(
-                query.get("session") or os.environ.get("LITAGENT_SESSION", "default")
+            job = self.manager.current()
+            default_session = (
+                job.session
+                if job is not None and not job.done and getattr(job, "session", None)
+                else os.environ.get("LITAGENT_SESSION", "default")
             )
+            session = safe_session(query.get("session") or default_session)
             return self._send_json(
                 {"ok": True, "session": session, "surveys": list_surveys(session)}
             )
         if route == "/api/survey":
-            session = safe_session(
-                query.get("session") or os.environ.get("LITAGENT_SESSION", "default")
+            job = self.manager.current()
+            default_session = (
+                job.session
+                if job is not None and not job.done and getattr(job, "session", None)
+                else os.environ.get("LITAGENT_SESSION", "default")
             )
+            session = safe_session(query.get("session") or default_session)
             try:
                 entry, papers = read_survey(session, query.get("id"))
             except ValueError as exc:
@@ -518,7 +639,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
-        if parsed.path != "/api/run":
+        if parsed.path not in (
+            "/api/run",
+            "/api/stop",
+            "/api/settings",
+            "/api/session/create",
+            "/api/session/discard",
+            "/api/survey/delete",
+        ):
             return self._send_json({"ok": False, "error": "接口不存在"}, 404)
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -527,6 +655,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"ok": False, "error": "请求体不是合法 JSON"}, 400)
         if not isinstance(payload, dict):
             return self._send_json({"ok": False, "error": "请求体必须是对象"}, 400)
+        if parsed.path == "/api/stop":
+            return self._stop(payload)
+        if parsed.path == "/api/settings":
+            return self._save_settings(payload)
+        if parsed.path == "/api/session/create":
+            return self._create_session(payload)
+        if parsed.path == "/api/session/discard":
+            return self._discard_session(payload)
+        if parsed.path == "/api/survey/delete":
+            return self._delete_survey(payload)
 
         topic = " ".join(str(payload.get("topic") or "").split())
         if not topic:
@@ -550,6 +688,10 @@ class Handler(BaseHTTPRequestHandler):
             )
         except ValueError as exc:
             return self._send_json({"ok": False, "error": str(exc)}, 400)
+        if read_session_meta(session).get("temporary"):
+            # 临时会话第一次发言：按内容生成主题，转为正常会话。
+            write_session_meta(session, title=topic_label(topic), temporary=False)
+        title = read_session_meta(session).get("title") or session
         try:
             job = self.manager.start(topic, session, resume, spec)
         except RuntimeError as exc:
@@ -560,6 +702,7 @@ class Handler(BaseHTTPRequestHandler):
                 "job": {
                     "id": job.id,
                     "session": session,
+                    "title": title,
                     "resume": resume,
                     "mode": job.spec.mode,
                     "level": job.spec.level,
@@ -573,20 +716,190 @@ class Handler(BaseHTTPRequestHandler):
 
     def _status(self):
         model = None
-        api_key = True
         try:
             model = load_settings().model
         except RuntimeError:
-            api_key = False
+            model = None
         job = self.manager.current()
+        session = (
+            job.session
+            if job is not None and not job.done and getattr(job, "session", None)
+            else os.environ.get("LITAGENT_SESSION", "default")
+        )
         return {
             "ok": True,
-            "api_key": api_key,
             "model": model,
-            "session": os.environ.get("LITAGENT_SESSION", "default"),
+            "session": session,
             "running": bool(job and not job.done),
             "job": job.snapshot() if job else None,
         }
+
+    def _settings_info(self):
+        """返回全部模型配置；密钥只给掩码，绝不回传明文。"""
+        config = load_config()
+        env = env_settings()
+        profiles = []
+        for item in config["profiles"]:
+            key = item.get("api_key") or ""
+            profiles.append(
+                {
+                    "id": item["id"],
+                    "name": item.get("name") or item.get("model"),
+                    "base_url": item.get("base_url"),
+                    "model": item.get("model"),
+                    "api_key_set": bool(key),
+                    "api_key_hint": _mask_key(key),
+                }
+            )
+        active = next(
+            (item for item in profiles if item["id"] == config["active"]), None
+        )
+        fallback = {
+            "model": env.model,
+            "base_url": env.base_url,
+            "api_key_set": bool(env.api_key),
+            "api_key_hint": _mask_key(env.api_key),
+        }
+        current = active or fallback
+        return {
+            "ok": True,
+            "active": config["active"],
+            "profiles": profiles,
+            "fallback": fallback,
+            "model": current["model"],
+            "base_url": current["base_url"],
+            "api_key_set": current["api_key_set"],
+            "api_key_hint": current["api_key_hint"],
+            "settings_file": str(settings_file()),
+        }
+
+    def _save_settings(self, payload):
+        current = self.manager.current()
+        if current is not None and not current.done:
+            return self._send_json(
+                {"ok": False, "error": "任务运行中，完成或停止后再修改模型配置"}, 409
+            )
+        action = str(payload.get("action") or "").strip()
+        config = load_config()
+        profiles = config["profiles"]
+        active = config["active"]
+
+        if action == "create":
+            base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+            model = str(payload.get("model") or "").strip()
+            api_key = str(payload.get("api_key") or "").strip()
+            name = str(payload.get("name") or "").strip()
+            if not model:
+                return self._send_json({"ok": False, "error": "模型名不能为空"}, 400)
+            if len(model) > 120:
+                return self._send_json({"ok": False, "error": "模型名过长"}, 400)
+            if not re.match(r"^https?://[^\s]+$", base_url):
+                return self._send_json(
+                    {"ok": False, "error": "Base URL 必须是 http(s) 地址"}, 400
+                )
+            if len(api_key) > 400:
+                return self._send_json({"ok": False, "error": "API Key 过长"}, 400)
+            profile = {
+                "id": "p_" + uuid.uuid4().hex[:8],
+                "name": name or model,
+                "base_url": base_url,
+                "model": model,
+                "api_key": api_key,
+                "temperature": 0.2,
+            }
+            profiles.append(profile)
+            active = profile["id"]
+        elif action == "update":
+            profile_id = str(payload.get("id") or "").strip()
+            profile = next(
+                (item for item in profiles if item["id"] == profile_id), None
+            )
+            if profile is None:
+                return self._send_json({"ok": False, "error": "配置不存在"}, 404)
+            base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+            model = str(payload.get("model") or "").strip()
+            api_key = str(payload.get("api_key") or "").strip()
+            name = str(payload.get("name") or "").strip()
+            if model:
+                if len(model) > 120:
+                    return self._send_json({"ok": False, "error": "模型名过长"}, 400)
+                profile["model"] = model
+            if base_url:
+                if not re.match(r"^https?://[^\s]+$", base_url):
+                    return self._send_json(
+                        {"ok": False, "error": "Base URL 必须是 http(s) 地址"}, 400
+                    )
+                profile["base_url"] = base_url
+            if api_key:
+                if len(api_key) > 400:
+                    return self._send_json({"ok": False, "error": "API Key 过长"}, 400)
+                profile["api_key"] = api_key
+            if name:
+                profile["name"] = name
+        elif action == "delete":
+            profile_id = str(payload.get("id") or "").strip()
+            if not any(item["id"] == profile_id for item in profiles):
+                return self._send_json({"ok": False, "error": "配置不存在"}, 404)
+            profiles = [item for item in profiles if item["id"] != profile_id]
+            if active == profile_id:
+                active = profiles[0]["id"] if profiles else ""
+        elif action == "activate":
+            profile_id = str(payload.get("id") or "").strip()
+            if not any(item["id"] == profile_id for item in profiles):
+                return self._send_json({"ok": False, "error": "配置不存在"}, 404)
+            active = profile_id
+        else:
+            return self._send_json(
+                {"ok": False, "error": "未知操作，支持 create / update / delete / activate"}, 400
+            )
+
+        save_config({"active": active, "profiles": profiles})
+        return self._send_json(self._settings_info())
+
+    def _create_session(self, payload):
+        """新建临时会话：先分配默认名，首次发言后再按主题命名。"""
+        now = datetime.now()
+        name = "chat-{}-{}".format(now.strftime("%Y%m%d-%H%M%S"), uuid.uuid4().hex[:3])
+        title = str(payload.get("title") or "").strip()[:40]
+        if not title:
+            title = "新会话 " + now.strftime("%H:%M")
+        write_session_meta(name, title=title, temporary=True)
+        return self._send_json(
+            {"ok": True, "name": name, "title": title, "temporary": True}
+        )
+
+    def _discard_session(self, payload):
+        """清理未发言的临时会话；有产物或已转正的一律保留。"""
+        session = safe_session(payload.get("session"))
+        if not read_session_meta(session).get("temporary"):
+            return self._send_json({"ok": True, "removed": False})
+        if _session_has_artifacts(session_path(session)):
+            return self._send_json({"ok": True, "removed": False})
+        removed = delete_session(session)
+        return self._send_json({"ok": True, "removed": removed})
+
+    def _delete_survey(self, payload):
+        job = self.manager.current()
+        if job is not None and not job.done:
+            return self._send_json(
+                {"ok": False, "error": "任务运行中，结束后再删除清单"}, 409
+            )
+        session = safe_session(payload.get("session"))
+        try:
+            removed = delete_survey(session, payload.get("id"))
+        except ValueError as exc:
+            return self._send_json({"ok": False, "error": str(exc)}, 404)
+        return self._send_json({"ok": True, "session": session, "removed": removed})
+
+    def _stop(self, payload):
+        """手动停止：返回 202，真正停下发生在工作流的下一个检查点。"""
+        job = self.manager.get(payload.get("job")) or self.manager.current()
+        if job is None:
+            return self._send_json({"ok": False, "error": "没有可停止的任务"}, 404)
+        if job.done:
+            return self._send_json({"ok": False, "error": "任务已经结束"}, 409)
+        job.request_stop()
+        return self._send_json({"ok": True, "job": job.id})
 
     def _result(self, query):
         job = self.manager.get(query.get("job"))

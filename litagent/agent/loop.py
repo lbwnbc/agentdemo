@@ -177,6 +177,11 @@ def _run(
             stop_reason = "completed"
             break
 
+        if should_stop is not None and should_stop():
+            # 模型刚给出工具调用时用户点了停止：不再执行本轮工具，直接收尾。
+            stop_reason = "interrupted"
+            break
+
         calls = [ToolCall.from_raw(raw) for raw in response.tool_calls]
         results = _execute_tool_calls(registry, calls, max_workers, on_event)
         messages.extend(result.to_message() for result in results)

@@ -12,9 +12,9 @@
 
 ## 二、当前状态（一句话）
 
-框架层第 1–8 步已完成并真实跑通：检索 arXiv → 精读 PDF → 记录证据笔记 → 带引用综合 → 会话持久化/续聊 → 超阈值上下文压缩 → 三阶段工作流编排。第 9 步的“交互”部分已先落地：本地零依赖 Web 界面（`python main.py --web`）。第二轮迭代按 `DESIGN.md` 推进：第 10 步「工作流参数化」、第 11 步「仅搜集模式」、第 12 步「深度分层」、第 13 步「清单导入」（`--from-survey`，候选池严格限定在清单并集、不补检）与第 14 步「Web 集成与评测基线」（模式/档位/清单多选、`/api/surveys`、清单阅读导出、`--eval` 对比表）已完成。剩余第 9 步的评测（golden set / 指标 / tests）、被推迟的 Skills 与可选的成本优化。
+框架层第 1–8 步已完成并真实跑通：检索 arXiv → 精读 PDF → 记录证据笔记 → 带引用综合 → 会话持久化/续聊 → 超阈值上下文压缩 → 三阶段工作流编排。第 9 步的“交互”部分已先落地：本地零依赖 Web 界面（`python main.py --web`）。第二轮迭代按 `DESIGN.md` 推进：第 10 步「工作流参数化」、第 11 步「仅搜集模式」、第 12 步「深度分层」、第 13 步「清单导入」（`--from-survey`，候选池严格限定在清单并集、不补检）与第 14 步「Web 集成与评测基线」（模式/档位/清单多选、`/api/surveys`、清单阅读导出、`--eval` 对比表）、「中途停止」（`/api/stop`；仅搜集归档已搜集结果、深度只留已完成阶段产物）已完成。剩余第 9 步的评测（golden set / 指标 / tests）、被推迟的 Skills 与可选的成本优化。
 
-**当前本机运行时状态（2026-11-14）**：8000 端口有一个 Web 实例在跑（`python main.py --web --port 8000`），空闲；它是第 13 步之前启动的进程，**不包含第 14 步的 `/api/surveys` 等新路由，需重启后才能用新界面**。LLM 已从智谱切到 OpenAI 兼容中转站（`LLM_*` 环境变量，默认 `deepseek-v4.1-flash`），密钥只在本机 `.env`。工作区里 `default/workflow` 是第 12 步 deep/low 的完整产物（15 篇候选 / 8 篇选中 / 32 条全文证据 / 报告），`wf-real` 是第 8 步的四件套（4 子问题 / 12 证据 / 报告），`new` 只有 `plan.json`，`survey-real` 有一份 13 篇的真实清单 + 第 13 步导入模式的完整产物（13 候选 / 8 选中 / 28 条证据 / 报告），`web-step14` 是第 14 步 Web 端真实跑出的 15 篇清单，`eval-<case>-<mode>-<level>` 是评测矩阵的隔离会话。评测结果在 `eval/results/`（`20261114_150927-records.json` + `-table.md`）。
+**当前本机运行时状态（2026-11-28）**：8000 端口跑着一个 Web 实例（`D:\anaconda\envs\agentdemo\python.exe main.py --web --port 8000`），改后端代码后务必重启并确认旧进程退出。LLM 走 OpenAI 兼容中转站（`LLM_*` 环境变量，默认 `deepseek-v4.1-flash`），密钥只在本机 `.env`；Web 右上角 ⚙ 保存的模型配置写入 `.litagent_settings.json`（已 gitignore），优先级高于 `.env`。工作区已在 2026-11-28 按要求清空，`workspace/` 下只保留 `cache/`；此前的 `default/workflow`、`wf-real`、`survey-real`、`web-step14`、`eval-*` 等会话产物均已移入回收站。评测结果仍在 `eval/results/`。
 
 ## 三、提交记录
 
@@ -106,6 +106,12 @@ ROADMAP.md                    原始分步计划与 pi 代码参考
 12. **深度分层是“代码筛选 + 上下文隔离”**：候选集只取摘要（`candidates.jsonl`），Top-K 用 `select.py` 的确定性打分（不用模型），精读由 `deep_read.py` 逐篇起独立 `run_loop`——每篇只看到自己的 PDF，读完只把证据卡写回共享 `StageStore`，主上下文不再累积全文。证据卡带 `source`（`fulltext`/`abstract`）与 `read_round`，由调度代码注入、覆盖模型自填值；`validate_citations()` 与 outline/report 的提示词只使用 `fulltext` 证据（旧数据缺省视为 `fulltext`）。精读彻底失败的论文直接判失败；只有摘要证据的记 `degraded`，但可引用篇数要求过半。
 13. **评测只做结构级指标**：`litagent/eval.py` 不引入人工标注，召回 = 候选去重篇数 / 档位下限，证据覆盖 = 有全文证据的论文数 / 应精读篇数，引用真实率 = 报告中 `[eN]` 能在全文证据库找到的比例；每个「用例 × 组合」使用独立会话（`eval-<case>-<mode>-<level>`），结果同时落 JSON 与 Markdown，便于横向比较。真正的 golden set（期望覆盖的关键工作）留到第 9 步。
 14. **Web 的阶段集合由 mode 决定**：`server.MODE_PHASES` 与前端 `MODE_PHASES` 同源（deep 四段、survey 两段），`Job.stages` 在创建时按 `spec.mode` 初始化；`partial` 同时出现在阶段卡片（琥珀色）、报告顶部横幅、统计卡「候选/下限」与清单页徽章，不靠日志判断。清单按会话隔离，`/api/surveys` 读当前会话的 `surveys/index.json`，导出走 `/api/file?name=survey&id=sv_...`。
+15. **arXiv 走代理，LLM 不动**：`litagent/net.py` 的 `detect_proxy()` 按 `LITAGENT_PROXY` → 标准代理环境变量 → 本机 Clash 端口探测（7897/7890/7898/1080，30 秒缓存）的顺序取代理，`proxy_map(url)` 只注入 arXiv API 与 PDF 下载，本机地址直接放行；LLM 请求仍按原环境走，避免把国内可达的 API 也绕出去。
+16. **前端外壳参考 DeepSeek 风格，但代码原生重写**：`chat.deepseek.com` 本身未开源，官方在 2026-11-13 以 MIT 发布了 `deepseek-ai/chat-demo`（React 18 + Zustand + rspack），只作视觉与交互参考，**没有引入其代码或构建链**。现有 `index.html` 仍是零依赖单文件：左侧会话栏 + 中间阶段/文档区 + 底部 composer；「思考过程」按阶段折叠（`details.think`），默认**亮白**主题（右上角可切深色，`localStorage` 记忆），会话列表由 `/api/sessions` 渲染且只列出有产物的目录（`workspace/cache` 不算会话）。
+17. **模型配置是“多套 profile + 选中一套”**：右上角 ⚙ 打开列表（新增 / 编辑 / 删除 / 切换），左下角模型按钮可直接上拉切换，`GET/POST /api/settings` 读写 `.litagent_settings.json`（`LITAGENT_SETTINGS_FILE` 可改位置，已 gitignore）。文件结构是 `{"active": "p_xxx", "profiles": [{id, name, base_url, model, api_key, temperature}]}`；旧的扁平单配置格式读取时自动迁移成一套 `p_legacy`，无选中配置时回落到 `.env`。`POST` 支持 `create / update / delete / activate`，编辑时 API Key 留空表示沿用原密钥。`config.load_settings()` 优先级仍是「选中 profile > 环境变量 > .env > 默认值」，密钥只回传 `sk-a…86e9` 掩码；新增配置时 API Key 留空会复用 `.env` 密钥。配置对下一次调研生效，任务运行中禁止增删改。
+18. **清单名与报告名取主题，不取原始输入**：`litagent/naming.py` 用确定性规则从用户请求里剥离“帮我找几篇……的文献”这类指令，得到主题短语；清单写入 `title`（`<主题>文献搜集清单`），报告首个一级标题在 `workflow` 里统一替换为 `<主题>调研报告`。清洗只做前缀/动词+量词/尾部泛化名词，像“检索增强生成……”这种主题不会被误删；清洗失败则回退原文。旧清单没有 `title` 时由 `/api/surveys` 现场按 topic 推导，前端一律优先 `title`。
+19. **Web 会话有临时态，首次发言才转正命名**：`POST /api/session/create` 在 `workspace/` 下建 `chat-<时间戳>-<rand>` 目录并写 `session.json`（`title="新会话 HH:MM"`、`temporary=true`），侧栏显示这个默认名。`POST /api/run` 时若会话仍是临时态，就把 `title` 改成 `topic_label(topic)`（如“智能体领域”）并置 `temporary=false`；之后不再改名。`POST /api/session/discard` 只删除“临时且没有任何产物”的目录，切换会话、新建会话、页面 `beforeunload`（sendBeacon）都会触发；`list_sessions()` 另外清掉超过 2 小时的僵尸临时会话。顶部 `#run-meta` 第一格显示会话 `title` 而不是用户原始输入。
+20. **候选落盘按「CCF A/B 会 或 近半年未发表预印本」过滤**：`litagent/venues.py` 从 `journal_ref / comment / doi` 推断 `venue / venue_rank / pub_status / is_recent`，等级来自内置的 CCF 常用子集（不是完整 CCF 目录，未收录为 `None`）。`run_ladder(..., keep=keep_candidate)` 在分页阶段逐条过滤，被丢弃的计入 `provenance.filtered`（清单索引也落这个字段）。两条准入条件相互独立：A/B 会论文默认限近 5 年，未发表预印本须近 183 天内有更新（按 `updated` 判定）；用户显式写出时间范围时，该范围同时约束两类条件（A/B 会优先按 journal_ref/comment 里的会议年份判断，缺失时才回退 arXiv 提交日期）；已录用但不在 CCF A/B 名单的论文按已发表处理、不纳入。两种模式共用，所以 survey 的 500 目标会明显更难达标，不足就按原约定 `partial`。Workshop 不算主会等级；导入清单只打标、**不过滤**（保持“候选池严格等于清单并集”）。`select.py` 给 A/B 与已发表/已录用加权，证据卡注入等级字段，报告末尾自动追加确定性的「文献分级附录」。清单详情头部支持删除单份清单（`POST /api/survey/delete`，前端二次点击确认）：先摘 `index.json` 再删目录，任务运行中拒绝删除。
 
 ## 六、运行方式
 
@@ -173,7 +179,7 @@ python main.py --eval --eval-cases agent-memory --eval-combos survey/low,deep/lo
 
 1. **GitHub 推送时好时坏**：2026-11-05 上午 TCP 可达但 TLS 握手失败（curl 退出码 35），同日下午已恢复正常推送。若再遇到 `Failed to connect to github.com port 443`，先 `git push` 重试，别急着查凭据。
 2. **长输出阶段容易超时**：report 一次要生成 7K+ completion tokens，默认 `LLM_TIMEOUT=120` 仍可能撞 read timeout。跑 `--workflow` 前建议设 `LLM_TIMEOUT=300`。
-3. **PDF 下载偶发失败**：2026-11-05 实测 7 篇全部成功，第 12 步 8 篇也全部成功；失败时 `read_paper` 返回结构化错误，模型按摘要写卡，由调度把该卡标成 `abstract`（不可被报告引用），整篇完全无产出才算精读失败。
+3. **PDF 下载偶发失败**：2026-11-05 实测 7 篇全部成功，第 12 步 8 篇也全部成功；失败时 `read_paper` 返回结构化错误，模型按摘要写卡，由调度把该卡标成 `abstract`（不可被报告引用），整篇完全无产出才算精读失败。2026-11-14 遇到另一种：环境里 `PyPDF2` 未安装，`read_paper` 全部报 `RuntimeError: 需要安装 pypdf 或 PyPDF2`，PDF 其实已下载成功，collect 因“0 篇全文证据”失败；`pip install PyPDF2==3.0.1` 后恢复。
 4. **GitHub 仓库是 public**，旧 key 已禁用更换；新 key 只在本地 `.env`。
 5. **缺少提交到仓库的自动化测试**：目前的验证脚本是临时的（写在 `%TEMP%`），删掉即失。第 9 步应把 golden set 与工具测试固化到 `tests/`。
 6. **笔记库按会话隔离**，没有跨会话的长期文献库；同一篇论文重复精读会产生重复笔记。
@@ -196,7 +202,13 @@ python main.py --eval --eval-cases agent-memory --eval-combos survey/low,deep/lo
 23. **Web 前端是单文件内联脚本**：一处引号不匹配就会让整页 JS 失效（第 14 步真遇到一次），页面只剩静态骨架。改完 `index.html` 务必用浏览器控制台做一次冒烟，别只看 `py_compile` 通过。
 24. **`--eval` 默认 18 次真实运行**：deep/mid/high 成本很高。先用 `--eval-cases` / `--eval-combos` 缩小范围；结果按时间戳落盘，不会互相覆盖。单个组合失败会记 `status=error` 并继续跑完矩阵。
 25. **`/api/surveys` 只读当前会话**：清单按会话隔离，跨会话找清单要先切会话；`partial` 的缺口来自清单篇数与档位 `target_min` 的差，不代表还有“补检”这一步。
-26. **只有 survey 产物的会话不能只看 `/api/artifacts`**：评测矩阵会话（`eval-<case>-<mode>-<level>`）只有 `surveys/`、没有 `workflow/`，`/api/artifacts` 会返回 `result: null`。前端选会话后要回退到 `state.surveys[0]` 并自动打开清单详情；会话下拉的「清单 N」由 `/api/sessions` 的 `surveys` 字段提供。
+26. **只有 survey 产物的会话不能只看 `/api/artifacts`**：评测矩阵会话（`eval-<case>-<mode>-<level>`）只有 `surveys/`、没有 `workflow/`，`/api/artifacts` 会返回 `result: null`。前端选会话后要回退到清单列表（默认全部折叠，点击标题才展开），不能只渲染单份清单；会话下拉的「清单 N」由 `/api/sessions` 的 `surveys` 字段提供。
+27. **清单的「缺口」只在 `status=partial` 时有意义**：`survey/high` 是「下限 100、目标上限 500」，500 篇是达标而非不足；旧前端无条件渲染横幅且用 `count + shortfall` 当下限，才出现「500 篇低于下限 500」的怪提示。现在 `partialBanner` 只要有 `count >= target_min` 或 `shortfall=0` 就直接返回空，且清单条目要写入 `target_min` / `target_max`（旧清单由 `/api/surveys` 按 mode/level 用 `PRESETS` 补齐）。
+28. **同一会话多份清单要能折叠**：前端「清单」页改为缩略卡片列表（同名主题按创建时间加 `#1`/`#2`），点击标题展开/收起，详情按需请求 `/api/survey`，不要再把整个面板替换成单份清单。
+29. **中途停止的语义**：前端「停止当前任务」→ `POST /api/stop` 置 `threading.Event`，工作流在轮次/阶段/检索分页边界检查 `should_stop`。仅搜集模式把已检索结果按 `status=done` 归档（附 `stopped=true`，一篇都没有则不落清单）；深度模式只保留已完成阶段的产物，当前阶段的 `candidates.jsonl` / `selected.json` / `evidence.jsonl` 由 `_discard_stage_files` 删除。停止后 `/api/result` 可能返回空结果，前端必须判空，不能直接读 `result.survey`。
+30. **arXiv 代理不能依赖系统代理**：Clash Verge 开启「系统代理」只改 Windows 的 WinINET 设置，**不会**写入 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量，所以 `requests` 默认仍会直连并超时。`litagent/net.py` 的 `detect_proxy()` 因此按「`LITAGENT_PROXY` → 标准代理环境变量 → 探测本机 7897/7890/7898/1080」的顺序取代理，并缓存 30 秒：Clash 没启动时探测结果是直连，启动后最多 30 秒自动生效（也可设 `LITAGENT_PROXY=http://127.0.0.1:7897` 显式固定）。PC 上 Clash Verge 的 `mixed-port` 是 7897（`socks-port: 7898`、`port: 7899`）。只有 arXiv 与 PDF 下载走代理，LLM 请求不动；本机地址（`127.0.0.1` / `localhost` / `::1`）永远直连。想临时排除代理干扰时设 `LITAGENT_PROXY=off`。2026-11-14 实测：Clash Verge 启动后 `detect_proxy()` 返回 `http://127.0.0.1:7897`，arXiv API 1.0 秒返回 200，deep/low 导入清单的 8 篇 PDF 全部经代理下载成功（整轮 49.7 万 tokens，8 篇全文证据、32 条证据卡、报告引用全部可回溯）。
+31. **CCF 等级是启发式，不是权威判定**：`venues.py` 只维护常用 CCF 子集，`journal_ref` / `comment` 里没写 venue 的论文一律 `venue_rank=None`；`comment` 出现 `Workshop` 时不再按主会计级；DOI 只有非 `10.48550/`（arXiv 自身 DOI）才算正式发表。因此“已发表/A 类”可能有漏判或误判，报告里的分级附录只能当线索。过滤后 survey 的 500 目标基本不可能达标，会走 `partial`；导入清单不参与过滤，只补字段。2026-11-28 实测 survey/low：原始 42 篇经「A/B 或近 6 月」过滤后落盘 15 篇（3 篇 A 类 + 12 篇近 6 月，丢弃 27 篇）。
+32. **运行中的计划/证据/大纲靠阶段快照刷新，不是逐条流式**：阶段 `done/degraded/skipped` 事件后会延迟 600ms 调 `/api/artifacts` 重新渲染三个面板（产物是在 phase 事件之后才落盘的，立刻读会拿到空）。因此计划在 Plan 结束出现，证据卡在 Collect 结束才成批出现（`evidence.jsonl` 是一次性写入），大纲在 Outline 结束出现；精读过程中只有证据计数在涨。别把这种“阶段性出现”当成面板没刷新。
 
 ## 九、下一步（按建议顺序）
 

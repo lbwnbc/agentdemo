@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
+
+from litagent.timeframe import TimeFrame, parse_timeframe
 
 MODES = ("survey", "deep")
 LEVELS = ("low", "mid", "high")
@@ -39,6 +42,7 @@ class RunSpec:
     read_k: int = 8
     max_turns: int = 10
     survey_ids: tuple = ()
+    timeframe: Optional[TimeFrame] = None
 
     @property
     def label(self):
@@ -50,8 +54,12 @@ class RunSpec:
             self.label, self.target_min, self.target_max
         )
         if self.read_k:
-            return "{}；精读上限 {} 篇".format(scope, self.read_k)
-        return "{}；只归集元数据，不精读全文".format(scope)
+            scope = "{}；精读上限 {} 篇".format(scope, self.read_k)
+        else:
+            scope = "{}；只归集元数据，不精读全文".format(scope)
+        if self.timeframe is not None:
+            scope = "{}；时间范围 {}".format(scope, self.timeframe.describe())
+        return scope
 
 
 def preset(mode, level):
@@ -89,4 +97,5 @@ def resolve(topic, mode="deep", level="low", survey_ids=None):
         read_k=read_k,
         max_turns=COLLECT_TURNS[mode][level],
         survey_ids=ids,
+        timeframe=parse_timeframe(topic),
     )

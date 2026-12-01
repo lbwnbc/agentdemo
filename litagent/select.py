@@ -54,6 +54,13 @@ def score_paper(paper, keywords, categories, latest_year):
     if categories and paper_categories & categories:
         score += 2
 
+    # CCF A/B 与正式发表优先，但权重低于检索命中和主题相关度。
+    score += {"A": 4, "B": 2}.get(paper.get("venue_rank"), 0)
+    if paper.get("pub_status") == "published":
+        score += 2
+    elif paper.get("pub_status") == "accepted":
+        score += 1
+
     title_hits = len(keywords & _words(paper.get("title")))
     abstract_hits = len(keywords & _words(paper.get("abstract")))
     score += 2 * title_hits + min(abstract_hits, 5)

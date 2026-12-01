@@ -123,6 +123,8 @@
   .examples button:hover { color: var(--accent); border-color: rgba(79, 224, 200, .4); }
   .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
   .row2 { display: grid; grid-template-columns: 1fr 92px; gap: 8px; align-items: center; }
+  .session-select { margin-top: 8px; font-size: 12px; }
+  .session-select option { font-size: 12px; }
   .field-hint { margin-top: 6px; font-size: 11px; color: var(--muted); line-height: 1.5; }
   .survey-picker {
     border: 1px solid var(--rule); border-radius: 9px; background: var(--bg3);
@@ -165,6 +167,15 @@
   }
   .run-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 14px 30px -12px rgba(79, 224, 200, .7); }
   .run-btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+  .stop-btn {
+    width: 100%; margin-top: 8px; padding: 10px 14px;
+    border: 1px solid rgba(248, 113, 113, .5); border-radius: 10px;
+    background: rgba(248, 113, 113, .08); color: #ffb4b4;
+    font-weight: 600; font-size: 13px; font-family: var(--sans); cursor: pointer;
+    transition: background .15s, opacity .15s;
+  }
+  .stop-btn:hover:not(:disabled) { background: rgba(248, 113, 113, .16); }
+  .stop-btn:disabled { opacity: .5; cursor: not-allowed; }
   .hint { min-height: 16px; margin-top: 9px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
   .hint.err { color: #ffb4b4; }
   .control .foot {
@@ -190,6 +201,9 @@
   }
   .badge.live { color: var(--accent); border-color: rgba(79,224,200,.4); background: rgba(79,224,200,.06); }
   .badge.partial { color: var(--warn); border-color: rgba(245,181,69,.45); background: rgba(245,181,69,.08); }
+  .badge.rank-a { color: var(--ok); border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.1); }
+  .badge.rank-b { color: var(--accent2); border-color: rgba(167,139,250,.45); background: rgba(167,139,250,.1); }
+  .badge.recent { color: var(--warn); border-color: rgba(245,181,69,.35); background: rgba(245,181,69,.07); }
 
   .phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
   .phase {
@@ -222,6 +236,8 @@
   .phase[data-status="degraded"] .dot { background: var(--warn); }
   .phase[data-status="failed"] { border-color: rgba(248,113,113,.45); }
   .phase[data-status="failed"] .dot { background: var(--err); }
+  .phase[data-status="stopped"] { border-color: rgba(245,181,69,.45); }
+  .phase[data-status="stopped"] .dot { background: var(--warn); }
   .phase[data-partial="1"] { border-color: rgba(245,181,69,.55); background: rgba(245,181,69,.06); }
   .phase[data-partial="1"] .dot { background: var(--warn); }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
@@ -381,9 +397,32 @@
   .survey-table th { background: var(--img); color: #cfe0ec; font-weight: 600; white-space: nowrap; }
   .survey-table tr:last-child td { border-bottom: 0; }
   .survey-table td.num { font-family: var(--mono); white-space: nowrap; color: var(--muted); }
+  .survey-sort-wrap { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); }
+  .survey-sort {
+    font-size: 11.5px; padding: 3px 6px; border-radius: 6px;
+    border: 1px solid var(--rule); background: var(--panel); color: var(--ink);
+  }
+  .survey-table td .badge { white-space: nowrap; }
   .survey-table td.title a { color: var(--ink); text-decoration: none; }
   .survey-table td.title a:hover { color: var(--accent); }
   .survey-topic { font-size: 12.5px; color: #c6d4df; line-height: 1.6; }
+  .survey-cards { display: flex; flex-direction: column; gap: 8px; }
+  .survey-card {
+    border: 1px solid var(--rule); border-radius: 10px;
+    background: var(--bg3); overflow: hidden;
+  }
+  .survey-card.open { border-color: rgba(79, 224, 200, .35); }
+  .survey-summary {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 10px 12px; border: 0; background: transparent;
+    color: var(--ink); font-family: var(--sans); font-size: 13px;
+    text-align: left; cursor: pointer;
+  }
+  .survey-summary:hover { background: rgba(255, 255, 255, .025); }
+  .survey-summary .caret { color: var(--muted); font-size: 11px; flex: none; transition: transform .15s; }
+  .survey-card.open .survey-summary .caret { transform: rotate(90deg); }
+  .survey-summary .title { font-weight: 600; margin-right: auto; word-break: break-word; }
+  .survey-detail { padding: 12px; border-top: 1px dashed var(--rule); }
 
   .empty { color: var(--muted); font-size: 12.5px; line-height: 1.9; padding: 26px 4px; }
   .empty b { color: var(--ink); font-weight: 600; }
@@ -402,91 +441,559 @@
     .tabs { padding: 0 14px; overflow-x: auto; }
     .tab-body { padding: 14px; }
   }
+  /* ================= DeepSeek 风格主题（覆盖层，保持零依赖） ================= */
+  :root, html[data-theme="dark"] {
+    --bg: #1b1c1f;
+    --bg2: #202124;
+    --bg3: #26282d;
+    --img: #26282d;
+    --side: #17181b;
+    --panel: #202124;
+    --ink: #e7e9ec;
+    --muted: #98a1ae;
+    --rule: #2f3238;
+    --accent: #5b7cff;
+    --accent-ink: #ffffff;
+    --accent-dim: rgba(91, 124, 255, .18);
+    --accent2: #a78bfa;
+    --ok: #3ddc97;
+    --warn: #e0a03a;
+    --err: #f07178;
+    --bubble: #2a2d33;
+    --code-bg: #15161a;
+  }
+  html[data-theme="light"] {
+    --bg: #f6f7f9;
+    --bg2: #ffffff;
+    --bg3: #f0f2f6;
+    --img: #f0f2f6;
+    --side: #fbfcfd;
+    --panel: #ffffff;
+    --ink: #1f2329;
+    --muted: #7d8694;
+    --rule: #e4e7ed;
+    --accent: #4d6bfe;
+    --accent-ink: #ffffff;
+    --accent-dim: rgba(77, 107, 254, .1);
+    --accent2: #7c5cf0;
+    --ok: #12a06a;
+    --warn: #b57612;
+    --err: #d93b3b;
+    --bubble: #eef1ff;
+    --code-bg: #f3f5f9;
+  }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 14px;
+    overflow: hidden;
+  }
+  ::selection { background: var(--accent-dim); }
+
+  /* ---------- 双栏外壳 ---------- */
+  .shell { display: flex; height: 100vh; width: 100%; }
+  .sidenav {
+    width: 268px; flex: 0 0 268px;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 14px 12px 12px;
+    background: var(--side);
+    border-right: 1px solid var(--rule);
+  }
+  .nav-head { display: flex; align-items: center; gap: 10px; padding: 2px 4px 8px; }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand .mark {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, #4d6bfe, #7f97ff);
+    color: #fff; font-weight: 700; font-size: 14px;
+    display: grid; place-items: center;
+  }
+  .brand-text b { display: block; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+  .brand-text small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .icon-btn {
+    margin-left: auto; width: 28px; height: 28px; border-radius: 8px;
+    border: 1px solid var(--rule); background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
+  }
+  .icon-btn:hover { color: var(--ink); background: var(--bg3); }
+
+  .new-btn {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 12px; border: 0; border-radius: 10px;
+    background: var(--accent); color: #fff;
+    font-size: 13.5px; font-weight: 600; font-family: var(--sans); cursor: pointer;
+    transition: filter .15s;
+  }
+  .new-btn:hover { filter: brightness(1.08); }
+
+  .nav-label {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 6px 0; font-size: 11px; letter-spacing: .06em; color: var(--muted);
+  }
+  .session-items {
+    flex: 1; min-height: 64px; overflow: auto;
+    display: flex; flex-direction: column; gap: 2px; padding: 2px 0;
+  }
+  .session-item {
+    display: flex; flex-direction: column; gap: 2px;
+    text-align: left; padding: 8px 9px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--ink); cursor: pointer;
+    font-family: var(--sans);
+  }
+  .session-item:hover { background: var(--bg3); }
+  .session-item.active { background: var(--accent-dim); }
+  .session-item .s-name {
+    font-size: 12.5px; font-weight: 550;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .session-item .s-meta {
+    font-size: 10.5px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .nav-survey {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border: 1px solid var(--rule); border-radius: 8px;
+    background: transparent; color: var(--muted);
+    font-size: 12px; font-family: var(--sans); cursor: pointer;
+  }
+  .nav-survey:hover { color: var(--ink); border-color: var(--accent); }
+  .nav-foot {
+    margin-top: auto; padding-top: 10px;
+    border-top: 1px solid var(--rule);
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  }
+  .session-field { width: 100%; font-size: 10.5px; color: var(--muted); }
+  .nav-foot input[type="text"] {
+    width: 100%; padding: 6px 8px; border-radius: 7px;
+    font-family: var(--mono); font-size: 11.5px;
+  }
+  .nav-foot .pill { padding: 3px 8px; font-size: 10.5px; }
+  .hidden-select { display: none; }
+
+  /* ---------- 主区 ---------- */
+  .chatmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; overflow: hidden; }
+  .chatbar {
+    flex: none; height: 54px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 20px; border-bottom: 1px solid var(--rule);
+    background: var(--bg);
+  }
+  .chatbar .run-meta { margin: 0; min-height: 0; }
+  .chatbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .stagebox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .stage-top {
+    flex: none; width: 100%; max-width: 1180px; margin: 0 auto;
+    padding: 14px 20px 0;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .topic-bubble {
+    align-self: flex-end; max-width: min(680px, 82%);
+    padding: 9px 13px;
+    background: var(--bubble); border: 1px solid var(--rule);
+    border-radius: 14px 14px 4px 14px;
+    font-size: 13.5px; line-height: 1.6; word-break: break-word;
+  }
+
+  /* 阶段：横向胶囊 */
+  .phases { display: flex; flex-wrap: wrap; gap: 6px; }
+  .phase {
+    position: static; overflow: visible;
+    display: flex; align-items: center; gap: 7px;
+    padding: 6px 11px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--rule);
+  }
+  .phase::after { display: none !important; }
+  .phase .top { display: flex; align-items: center; gap: 6px; }
+  .phase .dot { width: 7px; height: 7px; }
+  .phase .name { font-size: 12.5px; font-weight: 600; }
+  .phase .sub { margin-left: 0; font-size: 10px; }
+  .phase .state {
+    margin: 0; padding-left: 7px; border-left: 1px solid var(--rule);
+    font-size: 11px; color: var(--muted); min-height: 0;
+    max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .phase[data-status="start"] { border-color: var(--accent); background: var(--accent-dim); }
+  .phase[data-status="start"] .dot { background: var(--accent); box-shadow: none; animation: pulse 1.4s ease-in-out infinite; }
+  .phase[data-status="done"] { border-color: rgba(61, 220, 151, .4); }
+  .phase[data-status="done"] .dot { background: var(--ok); }
+  .phase[data-partial="1"] { border-color: rgba(224, 160, 58, .5); background: rgba(224, 160, 58, .1); }
+  .phase[data-partial="1"] .dot { background: var(--warn); }
+
+  /* 统计条 */
+  .stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+  .stat {
+    display: flex; align-items: baseline; gap: 6px;
+    padding: 5px 9px; border: 1px solid var(--rule); border-radius: 8px;
+    background: var(--panel);
+  }
+  .stat .num { font-size: 12.5px; font-weight: 600; }
+  .stat .lab { margin: 0; font-size: 10px; }
+  .stat.acc .num { color: var(--accent); }
+
+  /* 标签页 */
+  .tabs {
+    flex: none; width: 100%; max-width: 1180px; margin: 8px auto 0;
+    padding: 0 20px; gap: 2px; overflow-x: auto;
+    border-bottom: 1px solid var(--rule);
+  }
+  .tab {
+    border-radius: 8px 8px 0 0; padding: 8px 11px; font-size: 12.5px;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab:hover { background: var(--bg3); color: var(--ink); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
+  .tabbar-right { padding-bottom: 5px; }
+  .tab-body {
+    flex: 1; min-height: 0; overflow: auto;
+    width: 100%; max-width: 1180px; margin: 0 auto;
+    padding: 18px 20px 30px;
+  }
+
+  /* ---------- 输入区（DeepSeek 式底部 composer） ---------- */
+  .composer { flex: none; padding: 10px 20px 14px; }
+  .composer-box {
+    max-width: 900px; margin: 0 auto;
+    padding: 10px 12px 8px;
+    background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 16px;
+    box-shadow: 0 18px 40px -30px rgba(0, 0, 0, .55);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .composer-box:focus-within { border-color: rgba(91, 124, 255, .55); box-shadow: 0 0 0 3px var(--accent-dim); }
+  #topic {
+    width: 100%; min-height: 44px; max-height: 150px;
+    padding: 6px 4px 2px; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none;
+    font-size: 14px; line-height: 1.6; resize: none;
+  }
+  #topic:focus { border: 0; box-shadow: none; }
+  .composer-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px; }
+  .composer-row select {
+    width: auto; padding: 5px 8px;
+    border: 1px solid transparent; border-radius: 8px;
+    background: var(--bg3); color: var(--muted); font-size: 11.5px;
+  }
+  .composer-row select:hover { color: var(--ink); border-color: var(--rule); }
+  .chip-btn {
+    padding: 5px 9px; border: 1px solid transparent; border-radius: 8px;
+    background: var(--bg3); color: var(--muted);
+    font-size: 11.5px; font-family: var(--sans); cursor: pointer;
+  }
+  .chip-btn:hover { color: var(--ink); border-color: var(--rule); }
+  .chip-btn.on { color: var(--accent); border-color: rgba(91,124,255,.45); background: var(--accent-dim); }
+  .mini-switch {
+    display: flex; align-items: center; gap: 5px;
+    padding: 5px 8px; border-radius: 8px;
+    font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none;
+  }
+  .mini-switch:hover { background: var(--bg3); color: var(--ink); }
+  .mini-switch input { accent-color: var(--accent); margin: 0; }
+  .spacer { flex: 1; }
+  .composer .run-btn {
+    width: 34px; height: 34px; margin: 0; padding: 0;
+    border-radius: 50%; font-size: 18px; font-weight: 900;
+    -webkit-text-stroke: .5px currentColor;
+    display: grid; place-items: center; box-shadow: none;
+  }
+  .composer .run-btn:hover:not(:disabled) { transform: none; box-shadow: none; filter: brightness(1.08); }
+  .composer #preset-hint { padding: 3px 4px 0; font-size: 11px; }
+  .survey-panel { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--rule); }
+  .survey-panel.open { display: block; }
+  #survey-field.collapsed { display: none; }
+  .survey-panel .field-hint { margin-top: 6px; }
+  .survey-picker { max-height: 172px; border-radius: 10px; }
+  .survey-item { padding: 7px 9px; }
+  .composer-foot {
+    max-width: 900px; margin: 8px auto 0;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .composer-foot .hint { flex: 1; min-width: 200px; margin: 0; }
+  .composer-foot .examples { margin: 0; gap: 5px; }
+  .composer-foot .examples button { border-radius: 999px; padding: 4px 9px; }
+  .composer-foot .stop-btn { width: auto; margin: 0; padding: 6px 12px; border-radius: 999px; font-size: 12px; }
+  .nav-head .icon-btn + .icon-btn { margin-left: 0; }
+
+  /* ---------- 模型配置弹窗 ---------- */
+  .modal {
+    position: fixed; inset: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px; background: rgba(12, 14, 18, .5);
+  }
+  .modal[hidden] { display: none; }
+  .modal-card {
+    width: min(440px, 100%);
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 16px;
+    background: var(--panel); border: 1px solid var(--rule); border-radius: 14px;
+    box-shadow: 0 30px 70px -34px rgba(0, 0, 0, .65);
+  }
+  .modal-card header { display: flex; align-items: center; justify-content: space-between; }
+  .modal-card header b { font-size: 14px; }
+  .modal-card header .icon-btn { margin-left: auto; }
+  .modal-card label { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--muted); }
+  .modal-card input { font-family: var(--mono); font-size: 12.5px; }
+  .modal-card footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  .modal-card footer .new-btn { width: auto; padding: 7px 16px; font-size: 13px; }
+
+  /* 左下角模型切换 */
+  .model-switch { position: relative; width: 100%; }
+  .model-switch-btn {
+    width: 100%; display: flex; align-items: center; gap: 7px;
+    padding: 7px 9px; border: 1px solid var(--rule); border-radius: 9px;
+    background: var(--panel); color: var(--ink);
+    font-family: var(--sans); font-size: 11.5px; text-align: left; cursor: pointer;
+  }
+  .model-switch-btn:hover { border-color: var(--accent); }
+  .model-switch-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+  .model-switch-btn .ms-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model-switch-btn .ms-caret { color: var(--muted); font-size: 9px; }
+  .model-menu {
+    position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 30;
+    max-height: 240px; overflow: auto; padding: 5px;
+    background: var(--panel); border: 1px solid var(--rule); border-radius: 10px;
+    box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .6);
+  }
+  .model-menu[hidden] { display: none; }
+  .model-item {
+    width: 100%; display: flex; flex-direction: column; gap: 2px;
+    padding: 7px 8px; border: 0; border-radius: 7px;
+    background: transparent; color: var(--ink); text-align: left;
+    font-family: var(--sans); cursor: pointer;
+  }
+  .model-item:hover { background: var(--bg3); }
+  .model-item.active { background: var(--accent-dim); }
+  .model-item .mi-name { font-size: 12px; font-weight: 600; }
+  .model-item .mi-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model-item.manage { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--rule); color: var(--accent); font-size: 11.5px; }
+  .model-empty { padding: 8px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+
+  /* 配置列表 */
+  .profile-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+  .profile-row { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid var(--rule); border-radius: 9px; }
+  .profile-row.active { border-color: var(--accent); background: var(--accent-dim); }
+  .profile-row.fallback { opacity: .85; }
+  .profile-main {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+    border: 0; background: transparent; color: var(--ink); text-align: left;
+    font-family: var(--sans); cursor: pointer;
+  }
+  .profile-main .pf-name { font-size: 12.5px; font-weight: 600; }
+  .profile-main .pf-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .profile-row .badge { flex: none; }
+  .profile-row .ghost-btn { flex: none; padding: 4px 8px; border-radius: 7px; font-size: 10.5px; }
+  .profile-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--rule); border-radius: 10px; }
+  .profile-form[hidden] { display: none; }
+  .modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .modal-actions .field-hint { flex: 1; min-width: 120px; margin: 0; font-size: 10.5px; }
+  .ghost-btn.danger { color: var(--err); border-color: rgba(240, 113, 120, .4); }
+  .ghost-btn.danger.armed {
+    background: rgba(240, 113, 120, .12); border-color: var(--err); color: var(--err);
+  }
+
+  /* ---------- 内容组件配色对齐 ---------- */
+  .badge { border-color: var(--rule); }
+  .badge.live { color: var(--accent); border-color: rgba(91,124,255,.4); background: var(--accent-dim); }
+  .badge.partial { color: var(--warn); border-color: rgba(224,160,58,.45); background: rgba(224,160,58,.1); }
+  .banner { border-color: rgba(91,124,255,.3); background: var(--accent-dim); color: var(--ink); }
+  .banner.warn { border-color: rgba(224,160,58,.4); background: rgba(224,160,58,.1); color: var(--ink); }
+  .banner b { color: var(--ink); }
+
+  .md { color: var(--ink); font-size: 14.5px; line-height: 1.8; max-width: 880px; }
+  .md h2 { font-size: 17.5px; margin: 26px 0 10px; padding: 0 0 6px; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .md h3 { font-size: 15px; color: var(--ink); }
+  .md h4 { color: var(--muted); }
+  .md p, .md li { color: var(--ink); }
+  .md strong { color: var(--ink); }
+  .md code { background: var(--code-bg); border-color: var(--rule); color: var(--accent); }
+  .md blockquote { background: var(--bg3); border-left-color: var(--accent); color: var(--muted); }
+  .md .table-wrap, .md th, .md td { border-color: var(--rule); }
+  .md th { background: var(--bg3); color: var(--ink); }
+  .cite { color: var(--accent); background: var(--accent-dim); border-color: rgba(91,124,255,.35); }
+  .cite:hover { background: rgba(91,124,255,.26); }
+
+  /* 思考过程（可折叠） */
+  .log { font-family: var(--sans); font-size: 12px; }
+  .think { margin-bottom: 8px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); overflow: hidden; }
+  .think > summary {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 12px; cursor: pointer; list-style: none;
+    font-size: 12.5px; color: var(--ink);
+  }
+  .think > summary::-webkit-details-marker { display: none; }
+  .think > summary::before { content: "▸"; color: var(--muted); font-size: 10px; transition: transform .15s; }
+  .think[open] > summary::before { transform: rotate(90deg); }
+  .think-meta { margin-left: auto; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .think-body { padding: 6px 10px 10px; border-top: 1px dashed var(--rule); max-height: 420px; overflow: auto; }
+  .think.bad > summary { color: var(--err); }
+  .log-item { color: var(--muted); border-left-width: 2px; padding: 3px 6px; }
+  .log-item[data-kind="phase"] { color: var(--ink); border-left-color: var(--accent); }
+  .log-item[data-kind="tool_end"] { border-left-color: rgba(61,220,151,.5); }
+  .log-item[data-kind="error"] { color: var(--err); }
+  .log-body code { color: var(--accent); }
+
+  .ev-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .ev-card { background: var(--panel); border-color: var(--rule); }
+  .ev-claim { color: var(--ink); }
+  .ev-id { color: var(--accent); border-color: rgba(91,124,255,.35); }
+  .ev-card blockquote { color: var(--muted); border-left-color: var(--rule); }
+  .plan-boundary, .plan-card { background: var(--panel); border-color: var(--rule); }
+  .plan-boundary p, .survey-topic { color: var(--ink); }
+  .qid { color: var(--accent2); }
+  .plan-card .rationale { color: var(--muted); }
+  .chips code { background: var(--code-bg); border-color: var(--rule); color: var(--muted); }
+  .tag { color: var(--accent); }
+  .survey-card { background: var(--panel); border-color: var(--rule); }
+  .survey-summary:hover { background: var(--bg3); }
+  .survey-table th { background: var(--bg3); color: var(--ink); }
+  .survey-table th, .survey-table td { border-color: var(--rule); }
+  .survey-table td.title a { color: var(--ink); }
+  .survey-table td.num { color: var(--muted); }
+  .empty { color: var(--muted); }
+  .empty b { color: var(--ink); }
+  .empty code { color: var(--accent); }
+  .ghost-btn { border-color: var(--rule); }
+  .ghost-btn:hover { color: var(--accent); border-color: rgba(91,124,255,.4); }
+  .field-hint { color: var(--muted); }
+  .examples button { border-color: var(--rule); color: var(--muted); }
+  .examples button:hover { color: var(--accent); border-color: rgba(91,124,255,.4); }
+  .hint b { color: var(--ink); }
+  .run-meta { gap: 7px; }
+  .run-meta .topic { font-weight: 600; }
+
+  /* ---------- 视觉充实（保持布局不变） ---------- */
+  .chatmain {
+    background:
+      radial-gradient(760px 320px at 50% -12%, var(--accent-dim), transparent 72%),
+      var(--bg);
+  }
+  .sidenav {
+    background:
+      linear-gradient(180deg, rgba(91, 124, 255, .07), transparent 140px),
+      var(--side);
+  }
+  .side-empty {
+    padding: 14px 10px; border: 1px dashed var(--rule); border-radius: 9px;
+    font-size: 11.5px; line-height: 1.8; color: var(--muted); text-align: center;
+  }
+  .side-empty span { font-size: 10.5px; opacity: .8; }
+  .session-item.active { box-shadow: inset 2px 0 0 var(--accent); }
+  .session-item .s-name { display: flex; align-items: center; }
+  .session-item .tag-temp {
+    margin-left: 5px; padding: 0 5px; border-radius: 5px;
+    background: var(--accent-dim); color: var(--accent);
+    font-size: 9.5px; font-weight: 500;
+  }
+  .nav-survey {
+    background: linear-gradient(180deg, var(--accent-dim), transparent);
+  }
+
+  .phase .dot { display: none; }
+  .phase .idx {
+    width: 17px; height: 17px; flex: none;    display: grid; place-items: center;
+    border-radius: 50%; background: var(--bg3); color: var(--muted);
+    font-family: var(--mono); font-size: 9.5px;
+  }
+  .phase[data-status="start"] .idx { background: var(--accent); color: #fff; }
+  .phase[data-status="done"] .idx { background: rgba(61, 220, 151, .16); color: var(--ok); }
+  .phase[data-status="failed"] .idx { background: rgba(240, 113, 120, .16); color: var(--err); }
+
+  .stat { transition: border-color .15s; }
+  .stat:hover { border-color: rgba(91, 124, 255, .35); }
+  .stat.warn .num { color: var(--warn); }
+
+  .tab-panel > .empty {
+    min-height: 46vh; max-width: 480px; margin: 0 auto; padding: 26px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; text-align: center; color: var(--muted); font-size: 13px;
+  }
+  .empty-ico { font-size: 22px; color: var(--accent); opacity: .65; }
+  .tab-panel > .empty b { font-size: 14px; }
+  .tab-panel > .empty p { margin: 0; font-size: 12.5px; line-height: 1.9; }
+
+  .composer { background: linear-gradient(180deg, transparent, var(--bg) 46%); }
+  .composer-box { box-shadow: 0 18px 46px -32px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 255, 255, .03) inset; }
+
+  /* 隐藏标签栏及其内容区的系统滚动条（含两端的上下箭头），仍可用滚轮滚动 */
+  .tabs, .tab-body { scrollbar-width: none; }
+  .tabs::-webkit-scrollbar, .tab-body::-webkit-scrollbar {
+    display: none; width: 0; height: 0;
+  }
+
+  @media (max-width: 960px) {
+    .sidenav { width: 224px; flex-basis: 224px; }
+    .stage-top { padding: 12px 14px 0; }
+    .tabs { padding: 0 14px; }
+    .tab-body { padding: 14px; }
+    .composer { padding: 8px 14px 12px; }
+  }
+  @media (max-width: 760px) {
+    .shell { flex-direction: column; }
+    .sidenav {
+      width: 100%; flex: none; max-height: 40vh;
+      border-right: 0; border-bottom: 1px solid var(--rule);
+      padding: 10px 12px;
+    }
+    .nav-foot { display: none; }
+    .session-items { flex-direction: row; overflow-x: auto; flex: none; }
+    .session-item { min-width: 168px; }
+    .phase .state { max-width: 150px; }
+    .chatbar { height: 48px; padding: 0 14px; }
+  }
 </style>
 </head>
 <body>
-<div class="app">
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">[&gt;_]</span>
-      <h1>LitAgent</h1>
-      <span class="sub">文献调研智能体 · 本地工作台</span>
+<div class="shell">
+  <aside class="sidenav">
+    <div class="nav-head">
+      <div class="brand">
+        <span class="mark">L</span>
+        <span class="brand-text"><b>LitAgent</b><small>文献调研智能体</small></span>
+      </div>
+      <button class="icon-btn" id="settings-btn" type="button" title="模型配置">⚙</button>
+      <button class="icon-btn" id="theme-btn" type="button" title="切换明暗主题">☾</button>
     </div>
-    <div class="topmeta">
-      <span class="pill" id="model-pill"><span class="dot"></span><span id="model-text">读取配置…</span></span>
-      <span class="pill" id="key-pill"><span class="dot"></span><span id="key-text">密钥检查中</span></span>
+
+    <button class="new-btn" id="new-btn" type="button">＋ 新建调研</button>
+
+    <div class="nav-label"><span>会话</span></div>
+    <div class="session-items" id="session-items"></div>
+    <select id="session-list" class="hidden-select" title="选择历史会话">
+      <option value="">历史…</option>
+    </select>
+
+    <div class="nav-label"><span>当前会话清单</span><span id="side-survey-count"></span></div>
+    <button class="nav-survey" id="nav-survey" type="button">
+      <span>查看清单</span><span id="side-survey-total">0 篇</span>
+    </button>
+
+    <div class="nav-foot">
+      <label class="session-field" for="model-display">当前模型</label>
+      <input type="text" id="model-display" value="" readonly tabindex="-1" spellcheck="false">
+      <div class="model-switch">
+        <button class="model-switch-btn" id="model-switch" type="button" title="切换模型配置">
+          <span class="dot"></span>
+          <span class="ms-text" id="model-text">读取配置…</span>
+          <span class="ms-caret">▴</span>
+        </button>
+        <div class="model-menu" id="model-menu" hidden></div>
+      </div>
     </div>
-  </header>
+  </aside>
 
-  <main>
-    <aside class="side">
-      <section class="panel control">
-        <h2>开始一次调研</h2>
+  <main class="chatmain">
+    <header class="chatbar">
+      <div class="run-meta" id="run-meta">
+        <span>选择会话后会加载已有产物；填写主题即可开始新的调研。</span>
+      </div>
+      <div class="chatbar-right">
+        <a class="ghost-btn" id="download" href="#" hidden>下载 .md</a>
+      </div>
+    </header>
 
-        <div class="field">
-          <label for="topic">研究主题</label>
-          <textarea id="topic" placeholder="例如：面向 LLM 智能体的记忆机制研究现状（2022 年以来）"></textarea>
-          <div class="examples" id="examples"></div>
-        </div>
-
-        <div class="field">
-          <label for="session">会话（工作区子目录）</label>
-          <div class="row">
-            <input type="text" id="session" value="default" spellcheck="false">
-            <select id="session-list" title="选择历史会话">
-              <option value="">历史…</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field">
-          <label>模式与档位</label>
-          <div class="row2">
-            <select id="mode" title="调研模式">
-              <option value="deep">深度调研 · deep</option>
-              <option value="survey">仅搜集 · survey</option>
-            </select>
-            <select id="level" title="档位">
-              <option value="low">low</option>
-              <option value="mid">mid</option>
-              <option value="high">high</option>
-            </select>
-          </div>
-          <div class="field-hint" id="preset-hint">深度调研 · low：10–15 篇候选，精读 8 篇</div>
-        </div>
-
-        <div class="field" id="survey-field">
-          <label>导入清单 <span id="survey-pick-count">0/3</span></label>
-          <div class="survey-picker" id="survey-picker">
-            <div class="empty-mini">当前会话还没有仅搜集清单。</div>
-          </div>
-          <div class="field-hint">深度调研可导入 1–3 份清单作为候选池（不检索、不补检）。</div>
-        </div>
-
-        <div class="field">
-          <label class="switch">
-            <input type="checkbox" id="resume">
-            <span>复用已落盘产物
-              <small>已有 plan / evidence / outline 时跳过对应阶段</small>
-            </span>
-          </label>
-        </div>
-
-        <button class="run-btn" id="run-btn">开始调研</button>
-        <div class="hint" id="hint">按 Plan → Collect → Synthesize 三阶段执行，约 1–3 分钟。</div>
-
-        <div class="foot">
-          产物写入 <code>workspace/&lt;session&gt;/workflow/</code>；<br>
-          服务只监听本机回环地址，密钥不会发往页面。
-        </div>
-      </section>
-    </aside>
-
-    <section class="panel work">
-      <div class="work-head">
-        <div class="run-meta" id="run-meta">
-          <span>选择会话后会加载已有产物；填写主题即可开始新的调研。</span>
-        </div>
+    <section class="stagebox">
+      <div class="stage-top">
+        <div class="topic-bubble" id="topic-bubble" hidden></div>
         <div class="phases" id="phases"></div>
         <div class="stats">
           <div class="stat acc"><div class="num" id="stat-tokens">—</div><div class="lab">TOKENS</div></div>
@@ -499,14 +1006,12 @@
 
       <nav class="tabs" id="tabs">
         <button class="tab active" data-tab="report">报告</button>
-        <button class="tab" data-tab="log">实时日志</button>
+        <button class="tab" data-tab="log">思考过程</button>
         <button class="tab" data-tab="evidence">证据库<span class="count" id="ev-count"></span></button>
         <button class="tab" data-tab="outline">大纲</button>
         <button class="tab" data-tab="plan">计划</button>
         <button class="tab" data-tab="survey">清单<span class="count" id="survey-count"></span></button>
-        <div class="tabbar-right">
-          <a class="ghost-btn" id="download" href="#" hidden>下载 .md</a>
-        </div>
+        <div class="tabbar-right"></div>
       </nav>
 
       <div class="tab-body">
@@ -520,7 +1025,72 @@
         <div class="tab-panel" data-panel="survey" id="panel-survey"></div>
       </div>
     </section>
+
+    <footer class="composer">
+      <div class="composer-box">
+        <textarea id="topic" placeholder="给 LitAgent 一个研究主题，例如：面向 LLM 智能体的记忆机制研究现状（2022 年以来）"></textarea>
+        <div class="composer-row">
+          <select id="mode" title="调研模式">
+            <option value="deep">深度调研 · deep</option>
+            <option value="survey">仅搜集 · survey</option>
+          </select>
+          <select id="level" title="档位">
+            <option value="low">low</option>
+            <option value="mid">mid</option>
+            <option value="high">high</option>
+          </select>
+          <button class="chip-btn" id="survey-toggle" type="button">导入清单 <span id="survey-pick-count">0/3</span></button>
+          <label class="mini-switch" title="已有 plan / evidence / outline 时跳过对应阶段">
+            <input type="checkbox" id="resume">复用产物
+          </label>
+          <span class="spacer"></span>
+          <button class="run-btn" id="run-btn" type="button" title="开始调研">↑</button>
+        </div>
+        <div class="field-hint" id="preset-hint">深度调研 · low：10–15 篇候选，精读 8 篇</div>
+        <div class="survey-panel" id="survey-field">
+          <div class="survey-picker" id="survey-picker">
+            <div class="empty-mini">当前会话还没有仅搜集清单。</div>
+          </div>
+          <div class="field-hint">深度调研可导入 1–3 份清单作为候选池（不检索、不补检）。</div>
+        </div>
+      </div>
+      <div class="composer-foot">
+        <div class="hint" id="hint">按 Plan → Collect → Synthesize 三阶段执行，约 1–3 分钟。</div>
+        <button class="stop-btn" id="stop-btn" hidden type="button">停止当前任务</button>
+        <div class="examples" id="examples"></div>
+      </div>
+    </footer>
   </main>
+
+  <div class="modal" id="settings-modal" hidden>
+    <div class="modal-card">
+      <header><b>模型配置</b><button class="icon-btn" id="settings-close" type="button" title="关闭">✕</button></header>
+      <div class="profile-list" id="profile-list"></div>
+      <div class="profile-form" id="profile-form" hidden>
+        <label>名称
+          <input type="text" id="pf-name" spellcheck="false" placeholder="例如：中转站 / 官方 API">
+        </label>
+        <label>Base URL
+          <input type="text" id="pf-base" spellcheck="false" placeholder="https://api.example.com/v1">
+        </label>
+        <label>API Key
+          <input type="password" id="pf-key" spellcheck="false" placeholder="留空则复用 .env 里的密钥">
+        </label>
+        <label>模型
+          <input type="text" id="pf-model" spellcheck="false" placeholder="deepseek-v4.1-flash">
+        </label>
+        <div class="field-hint" id="pf-hint">新增后会自动切换到这份配置。</div>
+        <footer>
+          <button class="chip-btn" id="pf-cancel" type="button">取消</button>
+          <button class="new-btn" id="pf-save" type="button">保存</button>
+        </footer>
+      </div>
+      <div class="modal-actions">
+        <button class="chip-btn" id="profile-add" type="button">＋ 新增配置</button>
+        <span class="field-hint" id="set-hint">配置只保存在本机。</span>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -540,7 +1110,7 @@
   var PHASE_LABEL = { plan: "规划", collect: "检索", outline: "大纲", report: "成稿" };
   var STATUS_LABEL = {
     start: "进行中", done: "完成", skipped: "复用产物", retry: "重试",
-    degraded: "降级通过", failed: "失败", pending: "等待"
+    degraded: "降级通过", failed: "失败", pending: "等待", stopped: "已停止"
   };
   var MODE_LABEL = { deep: "深度调研", survey: "仅搜集" };
   var PRESETS = {
@@ -556,6 +1126,7 @@
   var state = {
     jobId: null,
     running: false,
+    stopping: false,
     session: "default",
     mode: "deep",
     surveyId: "",
@@ -563,6 +1134,11 @@
     pickedSurveys: [],
     source: "",
     result: null,
+    settings: null,
+    editingProfile: null,
+    sessionTitle: "",
+    sessionTemporary: false,
+    sessionMap: {},
     evidenceList: [],
     phaseUsage: {},
     liveEvidence: 0,
@@ -573,7 +1149,7 @@
 
   var el = function (id) { return document.getElementById(id); };
   var topicInput = el("topic");
-  var sessionInput = el("session");
+  var modelDisplay = el("model-display");
   var sessionList = el("session-list");
   var resumeInput = el("resume");
   var modeSelect = el("mode");
@@ -582,9 +1158,13 @@
   var surveyPickCount = el("survey-pick-count");
   var presetHint = el("preset-hint");
   var runBtn = el("run-btn");
+  var stopBtn = el("stop-btn");
   var hint = el("hint");
   var logEl = el("log");
   var downloadEl = el("download");
+  var sessionItems = el("session-items");
+  var themeBtn = el("theme-btn");
+  var logGroups = {};
 
   /* ---------- 基础工具 ---------- */
   function esc(value) {
@@ -615,13 +1195,14 @@
     box.innerHTML = "";
     box.style.gridTemplateColumns = "repeat(" + ids.length + ", 1fr)";
     phaseCards = {};
-    ids.forEach(function (id) {
+    ids.forEach(function (id, index) {
       var def = PHASE_DEFS[id] || { label: id, sub: id };
       var card = document.createElement("div");
       card.className = "phase";
       card.dataset.status = "pending";
       card.innerHTML =
-        '<div class="top"><span class="dot"></span><span class="name">' + def.label +
+        '<div class="top"><span class="idx">' + (index + 1) +
+        '</span><span class="dot"></span><span class="name">' + def.label +
         '</span><span class="sub">' + def.sub + '</span></div>' +
         '<div class="state">等待</div>';
       box.appendChild(card);
@@ -662,6 +1243,8 @@
       if (parts.length) text = parts.join(" · ");
     } else if (status === "skipped") {
       text = info.count ? "复用 " + info.count + " 条证据" : "复用已落盘产物";
+    } else if (status === "stopped") {
+      text = info.count ? "已停止 · 归档 " + fmt(info.count) + " 篇" : "已停止";
     } else if (status === "retry" || status === "degraded" || status === "failed") {
       var problems = info.problems || [];
       if (problems.length) text = STATUS_LABEL[status] + "：" + problems[0];
@@ -688,8 +1271,30 @@
     el("stat-candidates").textContent = state.liveCandidates == null ? "—" : fmt(state.liveCandidates);
   }
 
-  /* ---------- 日志 ---------- */
+  /* ---------- 日志：按阶段折叠的「思考过程」 ---------- */
+  function thinkGroup(phase) {
+    var key = phase || "_task";
+    if (logGroups[key]) return logGroups[key];
+    var wrap = document.createElement("details");
+    wrap.className = "think";
+    wrap.open = true;
+    wrap.dataset.phaseKey = key;
+    var summary = document.createElement("summary");
+    summary.innerHTML = "<span>" +
+      esc(phase ? (PHASE_LABEL[phase] || phase) + " · 执行过程" : "任务过程") +
+      '</span><span class="think-meta">0 条</span>';
+    var body = document.createElement("div");
+    body.className = "think-body";
+    wrap.appendChild(summary);
+    wrap.appendChild(body);
+    logEl.appendChild(wrap);
+    var group = { wrap: wrap, body: body, meta: summary.querySelector(".think-meta"), count: 0 };
+    logGroups[key] = group;
+    return group;
+  }
+
   function addLog(payload) {
+    var group = thinkGroup(payload.phase);
     var item = document.createElement("div");
     item.className = "log-item";
     item.dataset.kind = payload.kind;
@@ -749,8 +1354,25 @@
       '<span class="log-body">' + body + "</span>";
 
     var nearBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 90;
-    logEl.appendChild(item);
-    while (logEl.childElementCount > 700) logEl.removeChild(logEl.firstChild);
+    group.body.appendChild(item);
+    group.count += 1;
+    group.meta.textContent = group.count + " 条";
+    if (payload.kind === "phase") {
+      group.meta.textContent = (STATUS_LABEL[payload.status] || payload.status) + " · " + group.count + " 条";
+      if (payload.status === "failed") group.wrap.classList.add("bad");
+      if (payload.status !== "start" && payload.status !== "retry") group.wrap.open = false;
+    }
+    if (payload.kind === "finished" || payload.kind === "error") {
+      group.wrap.open = false;
+    }
+    while (logEl.childElementCount > 40) {
+      var first = logEl.firstElementChild;
+      var firstKey = first ? first.dataset.phaseKey : null;
+      logEl.removeChild(first);
+      if (firstKey && logGroups[firstKey] && logGroups[firstKey].wrap === first) {
+        delete logGroups[firstKey];
+      }
+    }
     if (nearBottom) logEl.scrollTop = logEl.scrollHeight;
   }
 
@@ -861,7 +1483,8 @@
 
   /* ---------- 结果渲染 ---------- */
   function emptyHtml(title, detail) {
-    return '<div class="empty"><b>' + esc(title) + "</b><br>" + detail + "</div>";
+    return '<div class="empty"><span class="empty-ico">◇</span><b>' + esc(title) +
+      "</b><p>" + detail + "</p></div>";
   }
 
   function renderPlan(plan) {
@@ -884,6 +1507,18 @@
     return boundary + '<div class="plan-grid">' + cards + "</div>";
   }
 
+  var STATUS_TEXT = { published: "已发表", accepted: "已录用", preprint: "预印本" };
+
+  function venueBadgeHtml(item) {
+    var rank = item.venue_rank;
+    if (rank) {
+      return '<span class="badge rank-' + rank.toLowerCase() + '">' + esc(rank) +
+        (item.venue ? " · " + esc(item.venue) : "") + "</span>";
+    }
+    if (item.is_recent) return '<span class="badge recent">近 6 月</span>';
+    return "";
+  }
+
   function renderEvidence(list) {
     if (!list || !list.length) {
       return emptyHtml("还没有证据卡", "运行 <code>collect</code> 阶段后，证据会以卡片形式出现在这里。");
@@ -895,6 +1530,10 @@
         : title;
       return '<article class="ev-card" data-ev-card="' + esc(ev.id) + '">' +
         '<header><span class="ev-id">' + esc(ev.id) + "</span>" +
+        venueBadgeHtml(ev) +
+        (ev.pub_status && ev.pub_status !== "preprint"
+          ? '<span class="badge">' + esc(STATUS_TEXT[ev.pub_status] || ev.pub_status) + "</span>"
+          : "") +
         (ev.kind ? '<span class="ev-kind">' + esc(ev.kind) + "</span>" : "") +
         (ev.sub_question ? '<span class="ev-q">' + esc(ev.sub_question) + "</span>" : "") +
         "</header><h3>" + heading + "</h3>" +
@@ -925,6 +1564,11 @@
 
   function partialBanner(info, kind) {
     if (!info) return "";
+    var count = Number(info.candidate_count || 0);
+    var targetMin = Number(info.target_min || 0);
+    var shortfall = Number(info.shortfall || 0);
+    // 已达标或没有缺口时不显示横幅（历史清单常见：500 篇 / 下限 100）。
+    if (!shortfall || (targetMin && count >= targetMin)) return "";
     var reason = "已走完逐级放宽检索。";
     if (info.survey_ids && info.survey_ids.length) {
       reason = "候选池来自清单导入，按约定不做补充检索。";
@@ -932,8 +1576,8 @@
       reason = "仅搜集模式按档位约定停止，不做补充检索。";
     }
     return '<div class="banner warn"><b>候选池未达档位下限</b><br>' +
-      "候选 " + esc(fmt(info.candidate_count)) + " 篇，低于下限 " +
-      esc(fmt(info.target_min)) + " 篇（差 " + esc(fmt(info.shortfall)) + " 篇）；" +
+      "候选 " + esc(fmt(count)) + " 篇，低于下限 " +
+      esc(fmt(targetMin)) + " 篇（差 " + esc(fmt(shortfall)) + " 篇）；" +
       reason + "</div>";
   }
 
@@ -949,16 +1593,37 @@
         '<div class="empty-mini">当前会话还没有仅搜集清单。先跑一次 survey 模式即可。</div>';
       return;
     }
+    var labels = surveyLabelMap();
     surveyPicker.innerHTML = state.surveys.map(function (item) {
       return '<label class="survey-item' + (item.status === "partial" ? " partial" : "") +
         '"><input type="checkbox" value="' + esc(item.survey_id) + '">' +
-        "<span><b>" + esc(item.topic || "（无主题）") + "</b>" +
+        "<span><b>" + esc(labels[item.survey_id]) + "</b>" +
         '<span class="meta">' + esc(item.survey_id) + " · " + esc(item.level || "-") +
         " · " + esc(item.count) + " 篇</span>" +
         '<span class="st">' + esc(item.status) +
         (item.status === "partial" ? " · 缺 " + esc(item.shortfall) : "") +
         "</span></span></label>";
     }).join("");
+  }
+
+  function surveyLabelMap() {
+    // 同一会话里主题相同的清单加编号后缀（按创建时间从早到晚 #1、#2…）。
+    var asc = state.surveys.slice().sort(function (a, b) {
+      return String(a.created_at || "").localeCompare(String(b.created_at || ""));
+    });
+    var total = {};
+    var seen = {};
+    var labels = {};
+    asc.forEach(function (item) {
+      var key = item.title || item.topic || "（无主题）";
+      total[key] = (total[key] || 0) + 1;
+    });
+    asc.forEach(function (item) {
+      var key = item.title || item.topic || "（无主题）";
+      seen[key] = (seen[key] || 0) + 1;
+      labels[item.survey_id] = total[key] > 1 ? key + " · #" + seen[key] : key;
+    });
+    return labels;
   }
 
   function renderSurveyList() {
@@ -970,84 +1635,209 @@
       );
       return;
     }
-    var rows = state.surveys.map(function (item) {
-      var href = "/api/file?session=" + encodeURIComponent(state.session) +
-        "&name=survey&id=" + encodeURIComponent(item.survey_id);
-      return "<tr>" +
-        "<td>" + esc(item.topic || "（无主题）") + "</td>" +
-        '<td class="num">' + esc(item.level || "-") + "</td>" +
-        '<td class="num">' + esc(item.count) + "</td>" +
-        '<td class="num">' + esc(item.status) +
-        (item.status === "partial" ? " · 缺 " + esc(item.shortfall) : "") + "</td>" +
-        '<td class="num">' + esc(item.created_at || "-") + "</td>" +
-        '<td><button class="ghost-btn" data-survey="' + esc(item.survey_id) +
-        '">查看</button> <a class="ghost-btn" href="' + href + '">导出 .jsonl</a></td>' +
-        "</tr>";
+    var labels = surveyLabelMap();
+    var cards = state.surveys.map(function (item) {
+      var partial = item.status === "partial";
+      return '<section class="survey-card" data-survey-card="' + esc(item.survey_id) + '">' +
+        '<button type="button" class="survey-summary" data-survey-toggle="' +
+        esc(item.survey_id) + '" aria-expanded="false">' +
+        '<span class="caret">▸</span>' +
+        '<span class="title">' + esc(labels[item.survey_id]) + "</span>" +
+        '<span class="badge">survey/' + esc(item.level || "-") + "</span>" +
+        '<span class="badge">' + esc(item.count) + " 篇</span>" +
+        (partial
+          ? '<span class="badge partial">partial · 缺 ' + esc(item.shortfall) + "</span>"
+          : '<span class="badge">done</span>') +
+        (item.stopped ? '<span class="badge partial">已停止</span>' : "") +
+        "</button>" +
+        '<div class="survey-detail" hidden></div>' +
+        "</section>";
     }).join("");
     box.innerHTML =
       '<div class="survey-head"><span class="title">会话 ' + esc(state.session) +
-      " 的清单</span><span class=\"st\">" + state.surveys.length + " 份</span></div>" +
-      '<div class="survey-table-wrap"><table class="survey-table">' +
-      "<thead><tr><th>主题</th><th>档位</th><th>篇数</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>" +
-      "<tbody>" + rows + "</tbody></table></div>";
+      ' 的清单</span><span class="badge">' + state.surveys.length +
+      " 份 · 点击标题展开</span></div>" +
+      '<div class="survey-cards">' + cards + "</div>";
   }
 
-  function renderSurveyTable(papers) {
+  var RANK_ORDER = { A: 0, B: 1, C: 2 };
+
+  function surveyRankValue(paper) {
+    return paper.venue_rank in RANK_ORDER ? RANK_ORDER[paper.venue_rank] : 3;
+  }
+
+  function sortSurveyPapers(papers, mode) {
+    var list = (papers || []).slice();
+    if (mode === "rank") {
+      list.sort(function (a, b) {
+        return surveyRankValue(a) - surveyRankValue(b) ||
+          String(b.published || "").localeCompare(String(a.published || ""));
+      });
+    } else if (mode === "year") {
+      list.sort(function (a, b) {
+        return String(b.published || "").localeCompare(String(a.published || ""));
+      });
+    }
+    return list;
+  }
+
+  function renderSurveyTable(papers, sortMode) {
     if (!papers || !papers.length) {
       return emptyHtml("清单是空的", "检索没有归集到论文，可换档位或稍后重试。");
     }
-    var rows = papers.map(function (paper, index) {
+    var rows = sortSurveyPapers(papers, sortMode).map(function (paper, index) {
       var title = esc(paper.title || "");
       var link = paper.arxiv_id
         ? '<a href="https://arxiv.org/abs/' + esc(paper.arxiv_id) +
           '" target="_blank" rel="noopener">' + title + "</a>"
         : title;
+      var venue = venueBadgeHtml(paper) || '<span class="muted">-</span>';
+      var status = paper.pub_status
+        ? '<span class="badge">' + esc(STATUS_TEXT[paper.pub_status] || paper.pub_status) + "</span>"
+        : '<span class="muted">-</span>';
       return "<tr>" +
         '<td class="num">' + esc(paper.rank || index + 1) + "</td>" +
         '<td class="num">' + esc(paper.year || "-") + "</td>" +
         '<td class="num">' + esc(paper.arxiv_id || "-") + "</td>" +
         '<td class="title">' + link + "</td>" +
+        "<td>" + venue + "</td>" +
+        "<td>" + status + "</td>" +
         '<td class="num">' + esc(paper.query_level || "-") + "</td>" +
         '<td class="num">' + esc((paper.matched_queries || []).length) + "</td>" +
         "</tr>";
     }).join("");
     return '<div class="survey-table-wrap"><table class="survey-table">' +
-      "<thead><tr><th>#</th><th>年份</th><th>arXiv</th><th>标题</th><th>级别</th><th>命中检索式</th></tr></thead>" +
+      "<thead><tr><th>#</th><th>年份</th><th>arXiv</th><th>标题</th>" +
+      "<th>发表处</th><th>状态</th><th>检索</th><th>命中</th></tr></thead>" +
       "<tbody>" + rows + "</tbody></table></div>";
   }
 
-  function renderSurveyDetail(survey, papers) {
+  function renderSurveyDetailHtml(survey, papers, sortMode) {
+    sortMode = sortMode || "default";
     var href = "/api/file?session=" + encodeURIComponent(state.session) +
       "&name=survey&id=" + encodeURIComponent(survey.survey_id);
     var partial = survey.status === "partial";
-    el("panel-survey").innerHTML =
-      '<div class="survey-head"><span class="title">' + esc(survey.topic || "清单") + "</span>" +
+    var range = survey.target_min
+      ? (survey.target_max
+          ? "目标 " + survey.target_min + "–" + survey.target_max + " 篇"
+          : "下限 " + survey.target_min + " 篇")
+      : "";
+    return '<div class="survey-head">' +
       '<span class="badge">' + esc(survey.survey_id) + "</span>" +
       '<span class="badge">survey/' + esc(survey.level || "-") + "</span>" +
       '<span class="badge">' + esc(papers.length) + " 篇</span>" +
+      (survey.filtered ? '<span class="badge">已过滤 ' + esc(survey.filtered) + " 篇</span>" : "") +
+      (range ? '<span class="badge">' + esc(range) + "</span>" : "") +
       (partial ? '<span class="badge partial">partial</span>' : '<span class="badge">done</span>') +
-      '<a class="ghost-btn" href="' + href + '">导出 .jsonl</a></div>' +
-      partialBanner({
-        candidate_count: survey.count,
-        target_min: survey.count + (survey.shortfall || 0),
-        shortfall: survey.shortfall,
-        survey_ids: []
-      }, "survey") +
-      renderSurveyTable(papers);
+      '<label class="survey-sort-wrap">排序 <select class="survey-sort">' +
+      '<option value="default"' + (sortMode === "default" ? " selected" : "") + ">默认</option>" +
+      '<option value="rank"' + (sortMode === "rank" ? " selected" : "") + ">等级优先</option>" +
+      '<option value="year"' + (sortMode === "year" ? " selected" : "") + ">最新优先</option>" +
+      "</select></label>" +
+      '<a class="ghost-btn" href="' + href + '">导出 .jsonl</a>' +
+      '<button type="button" class="ghost-btn danger" data-survey-delete="' +
+      esc(survey.survey_id) + '">删除清单</button></div>' +
+      (partial
+        ? partialBanner({
+            candidate_count: survey.count,
+            target_min: survey.target_min || (survey.count + (survey.shortfall || 0)),
+            shortfall: survey.shortfall,
+            survey_ids: []
+          }, "survey")
+        : "") +
+      renderSurveyTable(papers, sortMode);
   }
 
-  function showSurveyDetail(id) {
-    if (!id) return;
+  function surveyCard(id) {
+    return document.querySelector('[data-survey-card="' + id + '"]');
+  }
+
+  function toggleSurvey(id) {
+    var card = surveyCard(id);
+    if (!card) return;
+    var detail = card.querySelector(".survey-detail");
+    var summary = card.querySelector(".survey-summary");
+    if (!detail.hidden) {
+      detail.hidden = true;
+      card.classList.remove("open");
+      summary.setAttribute("aria-expanded", "false");
+      if (state.surveyId === id) state.surveyId = "";
+      updateDownload();
+      return;
+    }
+    card.classList.add("open");
+    detail.hidden = false;
+    summary.setAttribute("aria-expanded", "true");
     state.surveyId = id;
+    updateDownload();
+    if (detail.dataset.loaded === "1") return;
+    detail.innerHTML = '<div class="hint">正在读取清单…</div>';
     api("/api/survey?session=" + encodeURIComponent(state.session) +
         "&id=" + encodeURIComponent(id)).then(function (res) {
       if (!res.ok) {
-        el("panel-survey").innerHTML = emptyHtml("读取清单失败", esc(res.error || ""));
+        detail.innerHTML = emptyHtml("读取清单失败", esc(res.error || ""));
         return;
       }
-      renderSurveyDetail(res.survey, res.papers || []);
-      showTab("survey");
-      updateDownload();
+      detail.dataset.loaded = "1";
+      var papers = res.papers || [];
+      detail.innerHTML = renderSurveyDetailHtml(res.survey, papers, "default");
+      bindSurveySort(detail, res.survey, papers);
+      bindSurveyDelete(detail, res.survey);
+    });
+  }
+
+  function bindSurveyDelete(detail, survey) {
+    var btn = detail.querySelector("[data-survey-delete]");
+    if (!btn) return;
+    var armed = false;
+    var timer = null;
+    btn.addEventListener("click", function () {
+      if (!armed) {
+        armed = true;
+        btn.textContent = "再次点击确认删除";
+        btn.classList.add("armed");
+        timer = setTimeout(function () {
+          armed = false;
+          btn.textContent = "删除清单";
+          btn.classList.remove("armed");
+        }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      btn.disabled = true;
+      btn.textContent = "删除中…";
+      api("/api/survey/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session: state.session, id: survey.survey_id })
+      }).then(function (res) {
+        if (!res.ok) {
+          setHint(res.error || "删除失败", true);
+          btn.disabled = false;
+          btn.textContent = "删除清单";
+          return;
+        }
+        state.surveyId = "";
+        updateDownload();
+        setHint("已删除清单「" + (survey.title || survey.survey_id) + "」。");
+        refreshSurveys(state.session);
+        refreshSessions();
+      }).catch(function (err) {
+        setHint("删除失败：" + err.message, true);
+        btn.disabled = false;
+        btn.textContent = "删除清单";
+      });
+    });
+  }
+
+  function bindSurveySort(detail, survey, papers) {
+    var select = detail.querySelector(".survey-sort");
+    if (!select) return;
+    select.addEventListener("change", function () {
+      var mode = this.value;
+      detail.innerHTML = renderSurveyDetailHtml(survey, papers, mode);
+      bindSurveySort(detail, survey, papers);
+      bindSurveyDelete(detail, survey);
     });
   }
 
@@ -1056,8 +1846,13 @@
       if (!res.ok) return;
       state.surveys = res.surveys || [];
       el("survey-count").textContent = state.surveys.length ? state.surveys.length : "";
+      var total = state.surveys.reduce(function (sum, item) {
+        return sum + Number(item.count || 0);
+      }, 0);
+      el("side-survey-count").textContent = state.surveys.length ? state.surveys.length + " 份" : "";
+      el("side-survey-total").textContent = fmt(total) + " 篇";
       renderSurveyPicker();
-      if (!state.surveyId) renderSurveyList();
+      renderSurveyList();
       updateDownload();
     });
   }
@@ -1089,7 +1884,7 @@
         "本轮只归集候选论文的元数据，清单可在「清单」页阅读与导出。</div>";
       reportHtml += partialBanner(partial);
       reportHtml += '<div class="survey-head"><span class="title">' +
-        esc(result.survey.topic || result.topic || "") + "</span>" +
+        esc(result.survey.title || result.survey.topic || result.topic || "") + "</span>" +
         '<span class="badge">' + esc(result.survey.survey_id || "") + "</span>" +
         '<span class="badge">' + esc(result.survey.count || 0) + " 篇</span>" +
         '<span class="badge">' + esc(result.survey.status || "done") + "</span></div>";
@@ -1153,9 +1948,11 @@
 
   function updateMeta() {
     var parts = [];
-    var topic = state.result ? (state.result.topic || "") : "";
-    if (topic) parts.push('<span class="topic">' + esc(topic) + "</span>");
-    parts.push('<span class="badge">会话 ' + esc(state.session) + "</span>");
+    var title = state.sessionTitle || state.session || "";
+    if (title) parts.push('<span class="topic">' + esc(title) + "</span>");
+    if (state.sessionTemporary) {
+      parts.push('<span class="badge">临时会话 · 发送后自动命名</span>');
+    }
     if (state.result && state.result.mode) {
       parts.push('<span class="badge">' + esc(MODE_LABEL[state.result.mode] || state.result.mode) + "</span>");
     }
@@ -1169,6 +1966,17 @@
     var meta = el("run-meta");
     if (parts.length) meta.innerHTML = parts.join("");
     else meta.innerHTML = "<span>选择会话后会加载已有产物；填写主题即可开始新的调研。</span>";
+
+    var bubble = el("topic-bubble");
+    var shown = state.result ? (state.result.topic || "") : "";
+    if (!shown && state.running) shown = (topicInput.value || "").trim();
+    if (shown) {
+      bubble.hidden = false;
+      bubble.textContent = shown;
+    } else {
+      bubble.hidden = true;
+      bubble.textContent = "";
+    }
   }
 
   function updateDownload() {
@@ -1247,6 +2055,11 @@
           el("stat-candidates").textContent = fmt(candidates);
         }
       }
+      if ((payload.status === "done" || payload.status === "degraded" ||
+           payload.status === "skipped") && state.running) {
+        // 产物在 phase 事件之后才落盘，稍等再读，避免读到上一版文件。
+        setTimeout(refreshLiveArtifacts, 600);
+      }
       if (payload.info && payload.info.partial) {
         state.liveCandidates = payload.info.partial.candidate_count;
         el("stat-candidates").textContent = fmt(payload.info.partial.candidate_count) +
@@ -1255,8 +2068,14 @@
     } else if (payload.kind === "finished") {
       state.running = false;
       setRunning(false);
+      refreshSessions();
       if (state.es) { state.es.close(); state.es = null; }
-      if (payload.ok) {
+      if (payload.stopped && payload.ok) {
+        setHint("已停止：已搜集的论文按「正常完成」归档，清单已写入。");
+        loadResult(state.jobId);
+      } else if (payload.stopped) {
+        setHint("已停止：已完成的阶段产物保留，当前阶段中途的产物已丢弃。");
+      } else if (payload.ok) {
         loadResult(state.jobId);
       } else {
         var failure = payload.error || "工作流失败";
@@ -1300,16 +2119,42 @@
     };
   }
 
+  function refreshLiveArtifacts() {
+    if (!state.running) return;
+    api("/api/artifacts?session=" + encodeURIComponent(state.session)).then(function (res) {
+      if (!res.ok || !res.result || !state.running) return;
+      var live = res.result;
+      if (live.plan) el("panel-plan").innerHTML = renderPlan(live.plan);
+      if (live.evidence && live.evidence.length) {
+        el("panel-evidence").innerHTML = renderEvidence(live.evidence);
+        state.evidenceList = live.evidence;
+        state.liveEvidence = live.evidence.length;
+        el("ev-count").textContent = live.evidence.length;
+        el("stat-evidence").textContent = live.evidence.length;
+      }
+      if (live.outline) {
+        el("panel-outline").innerHTML =
+          '<div class="md">' + renderMd(live.outline) + "</div>";
+      }
+    }).catch(function () { /* 运行中读取失败不打断流程 */ });
+  }
+
   function loadResult(jobId) {
     api("/api/result?job=" + encodeURIComponent(jobId)).then(function (res) {
       if (!res.ok) { setHint(res.error || "读取结果失败", true); return; }
+      if (!res.result) {
+        // 中途停止的深度任务没有完整结果，只保留已完成的阶段产物。
+        setHint("任务已停止，没有完整结果；已完成的阶段产物已在工作区。");
+        refreshSurveys(state.session);
+        return;
+      }
       renderResult(res.result);
       if (res.result.survey) {
-        state.surveyId = res.result.survey.survey_id;
         refreshSurveys(state.session).then(function () {
-          showSurveyDetail(state.surveyId);
+          showTab("survey");
         });
-        setHint("已完成，清单已写入 workspace/" + state.session + "/surveys/");
+        setHint("已完成，清单已写入 workspace/" + state.session +
+          "/surveys/，点击标题展开查看。");
       } else {
         showTab("report");
         refreshSurveys(state.session);
@@ -1319,16 +2164,51 @@
   }
 
   /* ---------- 运行 ---------- */
+  function stopRun() {
+    if (!state.running || !state.jobId || state.stopping) return;
+    state.stopping = true;
+    stopBtn.disabled = true;
+    stopBtn.textContent = "正在停止…";
+    setHint("已请求停止：会在当前轮次或检索分页结束后停下。");
+    api("/api/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job: state.jobId })
+    }).then(function (res) {
+      if (!state.running) return;
+      if (!res.ok) {
+        state.stopping = false;
+        stopBtn.disabled = false;
+        stopBtn.textContent = "停止当前任务";
+        setHint(res.error || "停止失败", true);
+      }
+    }).catch(function (err) {
+      if (!state.running) return;
+      state.stopping = false;
+      stopBtn.disabled = false;
+      stopBtn.textContent = "停止当前任务";
+      setHint("停止请求失败：" + err.message, true);
+    });
+  }
+
   function setRunning(running) {
     state.running = running;
+    if (!running) state.stopping = false;
     runBtn.disabled = running;
-    runBtn.textContent = running ? "调研进行中…" : "开始调研";
-    sessionInput.disabled = running;
+    runBtn.textContent = running ? "…" : "↑";
+    stopBtn.hidden = !running;
+    stopBtn.disabled = !running || state.stopping;
+    stopBtn.textContent = state.stopping ? "正在停止…" : "停止当前任务";
     sessionList.disabled = running;
     resumeInput.disabled = running;
     topicInput.disabled = running;
     modeSelect.disabled = running;
     levelSelect.disabled = running;
+    el("new-btn").disabled = running;
+    Array.prototype.forEach.call(
+      sessionItems.querySelectorAll(".session-item"),
+      function (item) { item.disabled = running; }
+    );
     Array.prototype.forEach.call(
       surveyPicker.querySelectorAll("input"),
       function (box) { box.disabled = running; }
@@ -1338,6 +2218,7 @@
 
   function clearRunView() {
     logEl.innerHTML = "";
+    logGroups = {};
     state.result = null;
     state.evidenceList = [];
     state.liveEvidence = 0;
@@ -1359,18 +2240,19 @@
 
   function startRun() {
     if (state.running) return;
+    state.stopping = false;
     var topic = (topicInput.value || "").trim();
     if (!topic) {
       setHint("请先填写研究主题", true);
       topicInput.focus();
       return;
     }
-    var session = (sessionInput.value || "").trim() || "default";
+    var session = (state.session || "default");
     session = session.replace(/[^A-Za-z0-9_.-]/g, "") || "default";
-    sessionInput.value = session;
     state.session = session;
     state.mode = modeSelect.value || "deep";
     var surveyIds = state.mode === "deep" ? state.pickedSurveys.slice() : [];
+    state.lastTopic = topic;
 
     clearRunView();
     setRunning(true);
@@ -1394,8 +2276,9 @@
       state.jobId = res.job.id;
       state.source = "run";
       state.lastTopic = topic;
-      el("run-meta").innerHTML = '<span class="topic">' + esc(topic) +
-        '</span><span class="badge">会话 ' + esc(session) +
+      state.sessionTitle = res.job.title || state.sessionTitle;
+      state.sessionTemporary = false;
+      el("run-meta").innerHTML = '<span class="topic">' + esc(state.sessionTitle) +
         '</span><span class="badge">' + esc(MODE_LABEL[state.mode] || state.mode) +
         '</span><span class="badge">' + esc(levelSelect.value || "low") + "</span>" +
         (surveyIds.length ? '<span class="badge">清单 ' + surveyIds.length + " 份</span>" : "") +
@@ -1412,7 +2295,7 @@
   function renderIdle() {
     el("panel-report").innerHTML = emptyHtml(
       "还没有报告",
-      "填写左侧研究主题并点击「开始调研」，或从「历史…」载入已有会话产物。"
+      "填写研究主题并点击「开始调研」，或从左侧选择历史会话。"
     );
     el("panel-outline").innerHTML = emptyHtml("还没有大纲", "以「成稿」完成后，这里会显示综述大纲。");
     el("panel-evidence").innerHTML = emptyHtml("还没有证据卡", "检索与精读阶段会逐条登记证据卡。");
@@ -1453,18 +2336,21 @@
           return;
         }
         if (state.surveys.length) {
-          // 只有 survey 产物的会话（评测矩阵/仅搜集）：直接展示最新清单。
+          // 只有 survey 产物的会话（评测矩阵/仅搜集）：全部缩略展示，默认不展开。
           state.mode = "survey";
           modeSelect.value = "survey";
           updatePresetHint();
           renderIdle();
-          var latest = state.surveys[0];
-          state.liveCandidates = latest.count;
-          el("stat-candidates").textContent = fmt(latest.count);
+          var total = state.surveys.reduce(function (sum, item) {
+            return sum + Number(item.count || 0);
+          }, 0);
+          state.liveCandidates = total;
+          el("stat-candidates").textContent = fmt(total);
           setPhase("plan", "done", { fromDisk: true });
-          setPhase("collect", "done", { fromDisk: true, count: latest.count });
-          showSurveyDetail(latest.survey_id);
-          setHint("会话 " + session + " 只有仅搜集清单，已打开最新一份。");
+          setPhase("collect", "done", { fromDisk: true, count: total });
+          showTab("survey");
+          setHint("会话 " + session + " 有 " + state.surveys.length +
+            " 份仅搜集清单（候选合计 " + total + " 篇），点击标题展开。");
           return;
         }
         renderIdle();
@@ -1473,19 +2359,77 @@
     });
   }
 
+  function markActiveSession(name) {
+    Array.prototype.forEach.call(sessionItems.querySelectorAll(".session-item"), function (item) {
+      item.classList.toggle("active", item.dataset.session === name);
+    });
+  }
+
   function refreshSessions() {
     return api("/api/sessions").then(function (res) {
       if (!res.ok) return;
+      state.sessionMap = {};
       sessionList.innerHTML = '<option value="">历史…</option>';
+      sessionItems.innerHTML = "";
       (res.sessions || []).forEach(function (item) {
-        var label = item.name + (item.evidence ? " · " + item.evidence + " 证据" : "") +
-          (item.report ? " · 报告" : "") +
-          (item.surveys ? " · " + item.surveys + " 清单" : "");
+        state.sessionMap[item.name] = item;
+        var meta = [];
+        if (item.evidence) meta.push(item.evidence + " 证据");
+        if (item.report) meta.push("报告");
+        if (item.surveys) meta.push(item.surveys + " 清单");
+
+        var title = item.title || item.name;
         var option = document.createElement("option");
         option.value = item.name;
-        option.textContent = label;
+        option.textContent = title + (meta.length ? " · " + meta.join(" · ") : "");
         sessionList.appendChild(option);
+
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "session-item" + (item.temporary ? " temp" : "");
+        btn.dataset.session = item.name;
+        btn.innerHTML = '<span class="s-name">' + esc(title) +
+          (item.temporary ? '<span class="tag-temp">临时</span>' : "") + "</span>" +
+          '<span class="s-meta">' + esc(meta.join(" · ") || "空会话") + "</span>";
+        btn.addEventListener("click", function () {
+          selectSession(item.name);
+        });
+        sessionItems.appendChild(btn);
       });
+      if (!sessionItems.childElementCount) {
+        sessionItems.innerHTML = '<div class="side-empty">还没有会话<br>' +
+          '<span>点上方「＋ 新建调研」开始</span></div>';
+      }
+      var current = state.sessionMap[state.session];
+      if (current) {
+        state.sessionTitle = current.title || current.name;
+        state.sessionTemporary = !!current.temporary;
+      }
+      markActiveSession(state.session);
+    });
+  }
+
+  function discardTempSession(name, temporary) {
+    if (!temporary || !name) return Promise.resolve(null);
+    return api("/api/session/discard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: name })
+    }).catch(function () { return null; });
+  }
+
+  function selectSession(name) {
+    if (state.running) return;
+    var previous = state.session;
+    var previousTemp = state.sessionTemporary;
+    var info = state.sessionMap[name] || {};
+    state.session = name;
+    state.sessionTitle = info.title || name;
+    state.sessionTemporary = !!info.temporary;
+    markActiveSession(name);
+    loadArtifacts(name);
+    discardTempSession(previous, previousTemp).then(function () {
+      refreshSessions();
     });
   }
 
@@ -1515,12 +2459,301 @@
     presetHint.textContent = (MODE_LABEL[mode] || mode) + " · " + level + "：" +
       (PRESETS[mode + "/" + level] || "");
     el("survey-field").style.display = mode === "deep" ? "" : "none";
+    el("survey-toggle").style.display = mode === "deep" ? "" : "none";
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+    if (themeBtn) themeBtn.textContent = theme === "light" ? "☀" : "☾";
+    try { localStorage.setItem("litagent-theme", theme); } catch (err) {}
+  }
+
+  function autoGrowTopic() {
+    topicInput.style.height = "auto";
+    topicInput.style.height = Math.min(topicInput.scrollHeight, 150) + "px";
+  }
+
+  function newRun() {
+    if (state.running) {
+      setHint("任务运行中，先停止再新建。", true);
+      return;
+    }
+    var previous = state.session;
+    var previousTemp = state.sessionTemporary;
+    discardTempSession(previous, previousTemp);
+    api("/api/session/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    }).then(function (res) {
+      if (!res.ok) {
+        setHint(res.error || "新建会话失败", true);
+        return;
+      }
+      state.session = res.name;
+      state.sessionTitle = res.title;
+      state.sessionTemporary = true;
+      state.lastTopic = "";
+      topicInput.value = "";
+      autoGrowTopic();
+      renderIdle();
+      showTab("report");
+      refreshSessions();
+      markActiveSession(res.name);
+      setHint("临时会话「" + res.title + "」：发送主题后会自动命名。");
+      topicInput.focus();
+    }).catch(function (err) {
+      setHint("无法连接本地服务：" + err.message, true);
+    });
+  }
+
+  function applySettingsSummary(res) {
+    state.settings = res;
+    var label = res.model || "未配置模型";
+    (res.profiles || []).some(function (item) {
+      if (item.id === res.active) {
+        label = item.name || item.model;
+        return true;
+      }
+      return false;
+    });
+    el("model-text").textContent = label;
+    modelDisplay.value = res.model || "";
+    el("model-switch").title = (res.model || "") + " · " + (res.base_url || "");
+    renderModelMenu(res);
+  }
+
+  function renderModelMenu(res) {
+    var html = "";
+    (res.profiles || []).forEach(function (item) {
+      html += '<button type="button" class="model-item' +
+        (item.id === res.active ? " active" : "") + '" data-model-id="' + esc(item.id) + '">' +
+        '<span class="mi-name">' + esc(item.name || item.model) + "</span>" +
+        '<span class="mi-meta">' + esc(item.model) +
+        (item.api_key_set ? "" : " · 缺密钥") + "</span></button>";
+    });
+    if (!html) {
+      html = '<div class="model-empty">还没有保存的配置，当前使用 .env（' +
+        esc(res.fallback.model) + "）。</div>";
+    }
+    html += '<button type="button" class="model-item manage" data-model-manage="1">管理模型配置…</button>';
+    el("model-menu").innerHTML = html;
+  }
+
+  function refreshSettings() {
+    return api("/api/settings").then(function (res) {
+      if (res.ok) applySettingsSummary(res);
+    });
+  }
+
+  function postSettings(payload) {
+    return api("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+  }
+
+  function setActiveProfile(id) {
+    return postSettings({ action: "activate", id: id }).then(function (res) {
+      if (!res.ok) {
+        setHint(res.error || "切换失败", true);
+        return;
+      }
+      applySettingsSummary(res);
+      el("model-menu").hidden = true;
+      setHint("已切换到「" + res.model + "」配置。");
+    });
+  }
+
+  function renderProfileList(res) {
+    var html = "";
+    (res.profiles || []).forEach(function (item) {
+      var active = item.id === res.active;
+      html += '<div class="profile-row' + (active ? " active" : "") + '">' +
+        '<button type="button" class="profile-main" data-use="' + esc(item.id) + '">' +
+        '<span class="pf-name">' + esc(item.name || item.model) + "</span>" +
+        '<span class="pf-meta">' + esc(item.model) + " · " + esc(item.base_url) +
+        " · " + esc(item.api_key_set ? (item.api_key_hint || "已配置") : "无密钥") +
+        "</span></button>" +
+        (active ? '<span class="badge live">当前</span>' : "") +
+        '<button type="button" class="ghost-btn" data-edit="' + esc(item.id) + '">编辑</button>' +
+        '<button type="button" class="ghost-btn danger" data-del="' + esc(item.id) + '">删除</button>' +
+        "</div>";
+    });
+    if (!html) {
+      html = '<div class="empty-mini">还没有保存的配置；点「新增配置」创建，或继续使用 .env。</div>';
+    }
+    if (!res.active && res.fallback) {
+      html += '<div class="profile-row fallback"><span class="profile-main">' +
+        '<span class="pf-name">.env 配置</span><span class="pf-meta">' +
+        esc(res.fallback.model) + " · " + esc(res.fallback.base_url) + " · " +
+        esc(res.fallback.api_key_hint || "无密钥") + "</span></span>" +
+        '<span class="badge">兜底</span></div>';
+    }
+    el("profile-list").innerHTML = html;
+  }
+
+  function loadSettingsIntoModal() {
+    el("set-hint").textContent = "读取配置中…";
+    return api("/api/settings").then(function (res) {
+      if (!res.ok) {
+        el("set-hint").textContent = res.error || "读取配置失败";
+        return;
+      }
+      applySettingsSummary(res);
+      renderProfileList(res);
+      el("set-hint").textContent = "保存在 " + res.settings_file + "；切换后下一次调研生效。";
+    });
+  }
+
+  function openSettings() {
+    el("settings-modal").hidden = false;
+    el("profile-form").hidden = true;
+    loadSettingsIntoModal();
+  }
+
+  function closeSettings() {
+    el("settings-modal").hidden = true;
+  }
+
+  function showProfileForm(profile) {
+    var editing = profile && profile.id ? profile.id : null;
+    state.editingProfile = editing;
+    el("profile-form").hidden = false;
+    el("pf-name").value = profile ? (profile.name || "") : "";
+    el("pf-base").value = profile
+      ? (profile.base_url || "")
+      : ((state.settings && state.settings.fallback &&
+          state.settings.fallback.base_url) || "");
+    el("pf-model").value = profile ? (profile.model || "") : "";
+    el("pf-key").value = "";
+    el("pf-key").placeholder = editing
+      ? "留空表示不修改现有密钥"
+      : "留空则复用 .env 里的密钥";
+    el("pf-hint").textContent = editing
+      ? "正在编辑「" + (profile.name || profile.model) + "」：API Key 留空保持不变。"
+      : "API Key 留空会复用 .env 里的密钥；新增后自动切换到这套配置。";
+    el("pf-name").focus();
+  }
+
+  function saveProfile() {
+    var saveBtn = el("pf-save");
+    var editing = state.editingProfile;
+    saveBtn.disabled = true;
+    saveBtn.textContent = "保存中…";
+    var payload = {
+      action: editing ? "update" : "create",
+      name: el("pf-name").value.trim(),
+      base_url: el("pf-base").value.trim(),
+      api_key: el("pf-key").value.trim(),
+      model: el("pf-model").value.trim()
+    };
+    if (editing) payload.id = editing;
+    postSettings(payload).then(function (res) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "保存";
+      if (!res.ok) {
+        el("pf-hint").textContent = res.error || "保存失败";
+        return;
+      }
+      state.editingProfile = null;
+      el("profile-form").hidden = true;
+      applySettingsSummary(res);
+      renderProfileList(res);
+      setHint(editing ? "模型配置已更新。" : "模型配置已保存并切换。");
+    }).catch(function (err) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "保存";
+      el("pf-hint").textContent = "保存失败：" + err.message;
+    });
   }
 
   function init() {
+    var savedTheme = "light";
+    try { savedTheme = localStorage.getItem("litagent-theme") || "light"; } catch (err) {}
+    applyTheme(savedTheme);
+    themeBtn.addEventListener("click", function () {
+      applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    });
+    el("settings-btn").addEventListener("click", openSettings);
+    el("settings-close").addEventListener("click", closeSettings);
+    el("settings-modal").addEventListener("click", function (event) {
+      if (event.target === this) closeSettings();
+    });
+    el("profile-add").addEventListener("click", function () {
+      showProfileForm(null);
+    });
+    el("pf-cancel").addEventListener("click", function () {
+      state.editingProfile = null;
+      el("profile-form").hidden = true;
+    });
+    el("pf-save").addEventListener("click", saveProfile);
+    el("profile-list").addEventListener("click", function (event) {
+      var edit = event.target.closest("[data-edit]");
+      if (edit) {
+        var target = ((state.settings && state.settings.profiles) || []).filter(function (item) {
+          return item.id === edit.dataset.edit;
+        })[0];
+        if (target) showProfileForm(target);
+        return;
+      }
+      var del = event.target.closest("[data-del]");
+      if (del) {
+        if (!window.confirm("删除这份模型配置？")) return;
+        postSettings({ action: "delete", id: del.dataset.del }).then(function (res) {
+          if (!res.ok) {
+            setHint(res.error || "删除失败", true);
+            return;
+          }
+          applySettingsSummary(res);
+          renderProfileList(res);
+          setHint("配置已删除。");
+        });
+        return;
+      }
+      var use = event.target.closest("[data-use]");
+      if (use) {
+        setActiveProfile(use.dataset.use).then(function () {
+          loadSettingsIntoModal();
+        });
+      }
+    });
+    el("model-switch").addEventListener("click", function (event) {
+      event.stopPropagation();
+      var menu = el("model-menu");
+      if (menu.hidden && !state.settings) {
+        refreshSettings().then(function () { menu.hidden = false; });
+        return;
+      }
+      menu.hidden = !menu.hidden;
+    });
+    el("model-menu").addEventListener("click", function (event) {
+      var manage = event.target.closest("[data-model-manage]");
+      if (manage) {
+        el("model-menu").hidden = true;
+        openSettings();
+        return;
+      }
+      var item = event.target.closest("[data-model-id]");
+      if (item) setActiveProfile(item.dataset.modelId);
+    });
+    document.addEventListener("click", function (event) {
+      if (!event.target.closest(".model-switch")) el("model-menu").hidden = true;
+    });
+    el("new-btn").addEventListener("click", newRun);
+    el("survey-toggle").addEventListener("click", function () {
+      var panel = el("survey-field");
+      var open = panel.classList.toggle("open");
+      this.classList.toggle("on", open);
+      if (open) renderSurveyPicker();
+    });
+    el("nav-survey").addEventListener("click", function () { showTab("survey"); });
+
     renderExamples();
     renderIdle();
     updatePresetHint();
+    autoGrowTopic();
     modeSelect.addEventListener("change", function () {
       state.mode = modeSelect.value;
       updatePresetHint();
@@ -1544,23 +2777,35 @@
       surveyPickCount.textContent = state.pickedSurveys.length + "/3";
     });
     el("panel-survey").addEventListener("click", function (event) {
-      var button = event.target.closest("[data-survey]");
-      if (button) showSurveyDetail(button.dataset.survey);
-    });
-    sessionInput.addEventListener("change", function () {
-      var name = (sessionInput.value || "").trim() || "default";
-      state.session = name;
-      loadArtifacts(name);
+      var button = event.target.closest("[data-survey-toggle]");
+      if (button) toggleSurvey(button.dataset.surveyToggle);
     });
     sessionList.addEventListener("change", function () {
       if (!sessionList.value) return;
-      sessionInput.value = sessionList.value;
-      state.session = sessionList.value;
-      loadArtifacts(sessionList.value);
+      var name = sessionList.value;
+      sessionList.value = "";
+      selectSession(name);
+    });
+    window.addEventListener("beforeunload", function () {
+      if (!state.sessionTemporary) return;
+      var body = JSON.stringify({ session: state.session });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(
+          "/api/session/discard",
+          new Blob([body], { type: "application/json" })
+        );
+      }
     });
     runBtn.addEventListener("click", startRun);
+    stopBtn.addEventListener("click", stopRun);
+    topicInput.addEventListener("input", autoGrowTopic);
     topicInput.addEventListener("keydown", function (event) {
-      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") startRun();
+      if (event.key !== "Enter") return;
+      // 中文输入法选词时的 Enter 不提交
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.shiftKey) return; // Shift+Enter 换行
+      event.preventDefault();
+      if (!state.running) startRun();
     });
 
     api("/api/status").then(function (status) {
@@ -1569,27 +2814,20 @@
         return;
       }
       el("model-text").textContent = status.model || "未配置模型";
-      var keyPill = el("key-pill");
-      if (status.api_key) {
-        el("key-text").textContent = "密钥正常";
-      } else {
-        keyPill.classList.add("bad");
-        el("key-text").textContent = "缺少 LLM_API_KEY";
-      }
+      modelDisplay.value = status.model || "";
 
       if (status.job) {
-        sessionInput.value = status.job.session || "default";
-        state.session = sessionInput.value;
+        state.session = status.job.session || "default";
         state.mode = status.job.mode || "deep";
         modeSelect.value = state.mode;
         levelSelect.value = status.job.level || "low";
         updatePresetHint();
       } else {
-        sessionInput.value = status.session || "default";
-        state.session = sessionInput.value;
+        state.session = status.session || "default";
       }
 
       refreshSurveys(state.session);
+      refreshSettings();
       refreshSessions().then(function () {
         if (status.job && !status.job.done) {
           state.jobId = status.job.id;

@@ -8,15 +8,17 @@ from __future__ import annotations
 import re
 
 from litagent.tools.arxiv import search_arxiv
+from litagent.venues import classify_paper
 
 LEVELS = ("L0", "L1", "L2", "L3")
-MAX_QUERIES_PER_LEVEL = 3
+MAX_QUERIES_PER_GROUP = 3
+MAX_QUERIES_PER_LEVEL = 12
 PAGE_SIZE = 100
 MAX_PAGES_PER_LEVEL = 5
 
 STOPWORDS = {
-    "a", "an", "the", "of", "for", "in", "on", "and", "or", "to", "with",
-    "via", "using", "based", "how", "what", "are", "is", "do", "does",
+    "a", "an", "the", "of", "for", "in", "on", "and", "or", "not", "to", "with",
+    "via", "using", "based", "how", "what", "are", "is", "do", "does", "all",
 }
 
 # 小而可读的同义/上位词表；L2 只做替换，不做语义推断。
@@ -58,36 +60,95 @@ def _unique(items):
     return ordered
 
 
+_FIELD_CLAUSE_RE = re.compile(
+    r"\b(?:submittedDate|lastUpdatedDate|sortBy|sortOrder)\s*[:=]\s*"
+    r"(?:\[[^\]]*\]|\S+)",
+    re.IGNORECASE,
+)
+_DATE_CLAUSE_RE = re.compile(r"submittedDate\s*:\s*(\[[^\]]*\])", re.IGNORECASE)
+
+
+def _date_clause(query):
+    """提取 arXiv 高级检索里的 submittedDate 子句，放宽时原样保留。"""
+    match = _DATE_CLAUSE_RE.search(str(query or ""))
+    return "submittedDate:{}".format(match.group(1)) if match else ""
+
+
+def _with_date(query, clause):
+    if not clause:
+        return query
+    return "({}) AND {}".format(query, clause)
+
+
 def _terms(query):
-    """从检索式里抽出关键词：去字段前缀、引号和布尔词。"""
-    text = re.sub(r"\b(?:all|ti|abs|au|cat|co|jr|rn|id):", " ", str(query or ""))
+    """从检索式里抽出关键词：先去字段子句，再去字段前缀、引号和布尔词。"""
+    text = _FIELD_CLAUSE_RE.sub(" ", str(query or ""))
+    text = re.sub(r"\b(?:all|ti|abs|au|cat|co|jr|rn|id):", " ", text)
     text = text.replace('"', " ")
     words = re.findall(r"[A-Za-z][A-Za-z0-9\-]+", text)
     return [word for word in words if word.lower() not in STOPWORDS and len(word) > 1]
 
 
+def _groups(queries):
+    """把 [q, ...] 或 [[q, ...], ...] 统一成按子问题分组的检索式列表。"""
+    groups = []
+    for item in queries or []:
+        raw = item if isinstance(item, (list, tuple)) else [item]
+        group = _unique([str(query).strip() for query in raw if str(query).strip()])
+        if group:
+            groups.append(group[:MAX_QUERIES_PER_GROUP])
+    return groups
+
+
 def level_queries(queries):
-    """把 Plan 给出的检索式展开成 [(level, [query, ...]), ...]。"""
-    base = _unique([str(query) for query in queries if str(query).strip()])[
-        :MAX_QUERIES_PER_LEVEL
-    ]
-    levels = [("L0", base)]
+    """把检索式展开成 [(level, [query, ...]), ...]。
+
+    输入可以按子问题分组（推荐）或直接给平铺列表；每个子问题最多保留 3 条
+    原式，整个层级最多 12 条，避免只用第一个子问题的检索式。
+    """
+    groups = _groups(queries)
+    l0 = []
+    for group in groups:
+        l0.extend(group)
+    levels = [("L0", _unique(l0)[:MAX_QUERIES_PER_LEVEL])]
 
     l1 = []
     l2 = []
-    for query in base:
-        terms = _terms(query)
-        if not terms:
-            continue
-        l1.append(" OR ".join('all:"{}"'.format(term) for term in terms[:6]))
+    group_terms = []
+    for group in groups:
+        terms = _unique([term for query in group for term in _terms(query)])
+        group_terms.append(terms)
+        clause = _date_clause(group[0])
+        if terms:
+            l1.append(
+                _with_date(
+                    " OR ".join('all:"{}"'.format(term) for term in terms[:6]),
+                    clause,
+                )
+            )
         expanded = []
         for term in terms[:3]:
             aliases = SYNONYMS.get(term.lower(), (term,))
             expanded.extend('all:"{}"'.format(alias) for alias in aliases[:3])
-        l2.append(" OR ".join(_unique(expanded)))
+        if expanded:
+            l2.append(_with_date(" OR ".join(_unique(expanded)), clause))
     levels.append(("L1", _unique(l1)[:MAX_QUERIES_PER_LEVEL]))
     levels.append(("L2", _unique(l2)[:MAX_QUERIES_PER_LEVEL]))
-    levels.append(("L3", ["cat:{}".format(name) for name in DEFAULT_CATEGORIES]))
+
+    terms = _unique([term for group in group_terms for term in group])
+    clause = next(
+        (_date_clause(group[0]) for group in groups if _date_clause(group[0])), ""
+    )
+    # 分类浏览必须带主题词，否则会把主题无关的热门论文填进候选池；
+    # 三个分类分别取不同子问题的首个关键词，避免全部集中在 q1。
+    l3 = []
+    for index, name in enumerate(DEFAULT_CATEGORIES):
+        pool = group_terms[index] if index < len(group_terms) and group_terms[index] else terms
+        if pool:
+            l3.append(
+                _with_date('cat:{} AND all:"{}"'.format(name, pool[0]), clause)
+            )
+    levels.append(("L3", _unique(l3)[:MAX_QUERIES_PER_LEVEL]))
     return levels
 
 
@@ -120,6 +181,15 @@ class PaperPool:
                     "url": "https://arxiv.org/abs/{}".format(key),
                     "matched_queries": [],
                     "query_level": level,
+                    "published": published,
+                    "journal_ref": entry.get("journal_ref"),
+                    "comment": entry.get("comment"),
+                    "doi": entry.get("doi"),
+                    "venue": entry.get("venue"),
+                    "venue_type": entry.get("venue_type"),
+                    "venue_rank": entry.get("venue_rank"),
+                    "pub_status": entry.get("pub_status"),
+                    "is_recent": bool(entry.get("is_recent")),
                 }
                 self._records[key] = record
                 self._order.append(key)
@@ -140,22 +210,36 @@ def digest(papers, abstract_limit=1200):
     return papers
 
 
-def plan_queries(plan):
-    """把计划里的检索式按出现顺序去重。"""
-    queries = []
-    seen = set()
+def plan_query_groups(plan):
+    """按子问题分组返回检索式，供逐级放宽时分别保留各自的时间约束。"""
+    groups = []
     for item in (plan or {}).get("sub_questions") or []:
-        for query in item.get("queries") or []:
-            query = " ".join(str(query).split())
-            key = query.lower()
-            if query and key not in seen:
-                seen.add(key)
-                queries.append(query)
-    return queries
+        queries = [" ".join(str(query).split()) for query in item.get("queries") or []]
+        queries = _unique([query for query in queries if query])[:MAX_QUERIES_PER_GROUP]
+        if queries:
+            groups.append(queries)
+    return groups
 
 
-def run_ladder(queries, target_min, target_max, search=None):
-    """逐级检索直到达到上限或走完 L3，返回 (papers, provenance)。"""
+def plan_queries(plan):
+    """把计划里的检索式按子问题顺序展开成平铺列表（用于展示与索引）。"""
+    return [query for group in plan_query_groups(plan) for query in group]
+
+
+def run_ladder(
+    queries,
+    target_min,
+    target_max,
+    search=None,
+    should_stop=None,
+    keep=None,
+    now=None,
+):
+    """逐级检索直到达到上限或走完 L3，返回 (papers, provenance)。
+
+    keep 为论文级过滤器（如时间范围），被过滤的计入 filtered；
+    should_stop 为真时立即停止，已检索到的论文照常返回并标记 stopped。
+    """
     search = search or search_arxiv
     pool = PaperPool()
     provenance = {
@@ -166,6 +250,8 @@ def run_ladder(queries, target_min, target_max, search=None):
         "queries": [],
         "levels": [],
         "errors": [],
+        "filtered": 0,
+        "stopped": False,
     }
 
     for level, level_queries_ in level_queries(queries):
@@ -175,11 +261,17 @@ def run_ladder(queries, target_min, target_max, search=None):
         for query in level_queries_:
             if len(pool) >= target_max:
                 break
+            if should_stop is not None and should_stop():
+                provenance["stopped"] = True
+                break
             stats["queries"] += 1
             provenance["queries"].append({"level": level, "query": query})
             start = 0
             pages = 0
             while pages < MAX_PAGES_PER_LEVEL and len(pool) < target_max:
+                if should_stop is not None and should_stop():
+                    provenance["stopped"] = True
+                    break
                 wanted = min(PAGE_SIZE, target_max - len(pool))
                 result = search(query, max_results=wanted, start=start)
                 stats["requests"] += 1
@@ -195,12 +287,21 @@ def run_ladder(queries, target_min, target_max, search=None):
                     )
                     break
                 entries = result.get("results") or []
-                added = pool.add(entries, level, "{}:{}".format(level, query))
+                accepted = []
+                for entry in entries:
+                    classify_paper(entry, now=now)
+                    if keep is not None and not keep(entry):
+                        provenance["filtered"] += 1
+                        continue
+                    accepted.append(entry)
+                added = pool.add(accepted, level, "{}:{}".format(level, query))
                 stats["added"] += added
                 start += len(entries)
                 if not entries or start >= int(result.get("total") or 0):
                     break
         provenance["levels"].append(stats)
+        if provenance["stopped"]:
+            break
         if len(pool) >= target_max:
             break
         if len(pool) >= target_min:
@@ -208,6 +309,9 @@ def run_ladder(queries, target_min, target_max, search=None):
 
     provenance["max_level"] = provenance["levels"][-1]["level"] if provenance["levels"] else None
     provenance["count"] = len(pool)
+    if provenance["stopped"]:
+        # 手动停止按「已完成」归档，不标 partial。
+        return digest(pool.papers()), provenance
     if len(pool) < target_min:
         provenance["status"] = "partial"
         provenance["shortfall"] = target_min - len(pool)

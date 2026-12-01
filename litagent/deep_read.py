@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from litagent.agent import run_loop
+from litagent.llm.base import LLMError
 from litagent.prompt import load_workflow_prompt
 from litagent.tools.registry import ToolRegistry
 from litagent.tools.workflow_tools import build_evidence_tool
@@ -22,12 +23,18 @@ def _paper_message(paper, plan):
         for item in (plan or {}).get("sub_questions") or []
     )
     authors = ", ".join(paper.get("authors") or []) or "未知"
+    venue = paper.get("venue") or "未收录"
+    rank = paper.get("venue_rank")
+    status = {"published": "已发表", "accepted": "已录用"}.get(
+        paper.get("pub_status"), "预印本"
+    )
     return (
         "## 本轮论文\n"
         "- arXiv: {arxiv_id}\n"
         "- 标题: {title}\n"
         "- 作者: {authors}\n"
-        "- 年份: {year}\n\n"
+        "- 年份: {year}\n"
+        "- 发表: {venue}{rank}（{status}）\n\n"
         "## 摘要\n{abstract}\n\n"
         "## 计划子问题\n{questions}\n\n"
         "请先下载并精读这篇论文，然后提交 2-4 条证据卡，"
@@ -37,6 +44,9 @@ def _paper_message(paper, plan):
         title=paper.get("title") or "",
         authors=authors,
         year=paper.get("year") or "-",
+        venue=venue,
+        rank="（CCF {}）".format(rank) if rank else "",
+        status=status,
         abstract=paper.get("abstract") or "（没有摘要）",
         questions=questions or "（计划里没有子问题）",
     )
@@ -78,6 +88,7 @@ def read_papers(
     on_event=None,
     on_phase=None,
     attempts=READ_ATTEMPTS,
+    should_stop=None,
 ):
     """逐篇精读；返回统计与完成度，不抛异常（单篇失败不影响其它篇）。"""
     summary = {
@@ -85,11 +96,16 @@ def read_papers(
         "fulltext": [],
         "abstract": [],
         "failed": [],
+        "errors": [],
         "steps": 0,
         "usage": {},
+        "stopped": False,
     }
 
     for index, paper in enumerate(papers, 1):
+        if should_stop is not None and should_stop():
+            summary["stopped"] = True
+            break
         arxiv_id = paper["arxiv_id"]
         before = len(store.evidence)
         state = {"read_ok": False}
@@ -111,15 +127,34 @@ def read_papers(
         ]
         for attempt in range(1, attempts + 1):
             scoped = _reading_registry(registry, store, paper, attempt, state)
-            outcome = run_loop(
-                client,
-                scoped,
-                messages,
-                max_turns=READ_TURNS,
-                on_event=on_event,
-            )
+            try:
+                outcome = run_loop(
+                    client,
+                    scoped,
+                    messages,
+                    max_turns=READ_TURNS,
+                    on_event=on_event,
+                    should_stop=should_stop,
+                )
+            except LLMError as exc:
+                # 单篇的接口异常只记为该篇失败，不终止整轮精读。
+                summary["errors"].append(
+                    {"arxiv_id": arxiv_id, "error": str(exc)}
+                )
+                if attempt < attempts:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": "上一次模型调用失败，请继续完成这篇论文的精读并提交证据。",
+                        }
+                    )
+                    continue
+                break
             summary["steps"] += outcome.steps
             _merge_usage(summary["usage"], outcome.usage)
+            if outcome.stop_reason == "interrupted":
+                summary["stopped"] = True
+                break
             records = store.evidence[before:]
             if any(record.get("source") == "fulltext" for record in records):
                 break
@@ -132,7 +167,14 @@ def read_papers(
                     }
                 )
 
+        if summary["stopped"]:
+            break
+
         records = store.evidence[before:]
+        for record in records:
+            record["venue"] = paper.get("venue")
+            record["venue_rank"] = paper.get("venue_rank")
+            record["pub_status"] = paper.get("pub_status")
         if any(record.get("source") == "fulltext" for record in records):
             summary["fulltext"].append(arxiv_id)
         elif records:

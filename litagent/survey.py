@@ -5,16 +5,21 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
+import uuid
 from datetime import datetime
 
+from litagent.timeframe import parse_timeframe
+
+from litagent.naming import survey_title
 from litagent.prompt import load_workflow_prompt
-from litagent.search_ladder import digest, normalise_id, plan_queries, run_ladder
+from litagent.search_ladder import digest, normalise_id, plan_query_groups, run_ladder
 from litagent.tools.registry import ToolRegistry
 from litagent.tools.workflow_tools import StageStore, build_plan_tool
+from litagent.venues import classify_paper
 from litagent.workspace import session_dir
 from litagent.workflow import (
+    WorkflowCancelled,
     WorkflowResult,
     _merge_usage,
     _phase,
@@ -33,8 +38,7 @@ def surveys_dir():
 
 def new_survey_id(topic):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    digest = hashlib.sha1(topic.encode("utf-8")).hexdigest()[:4]
-    return "sv_{}_{}".format(stamp, digest)
+    return "sv_{}_{}".format(stamp, uuid.uuid4().hex[:6])
 
 
 def _validate_survey_plan(store):
@@ -162,6 +166,8 @@ def load_survey_papers(survey_ids, target_min=None, root=None):
                     record["from_surveys"].append(survey_id)
 
     papers = digest([merged[key] for key in order])
+    for paper in papers:
+        classify_paper(paper)
     provenance = {
         "status": "imported",
         "source": "survey",
@@ -180,8 +186,12 @@ def load_survey_papers(survey_ids, target_min=None, root=None):
     return papers, provenance
 
 
-def run_survey(client, registry, spec, on_event=None, on_phase=None):
-    """执行仅搜集流程，返回带 survey 字段的 WorkflowResult。"""
+def run_survey(client, registry, spec, on_event=None, on_phase=None, should_stop=None):
+    """执行仅搜集流程，返回带 survey 字段的 WorkflowResult。
+
+    用户手动停止时：已经检索到的论文按「正常完成」归档（status=done，
+    另记 stopped=true）；如果一篇都还没检索到，则直接取消、不写清单。
+    """
     on_phase = _phase_with_meta(on_phase, spec)
     root = surveys_dir()
     survey_id = new_survey_id(spec.topic)
@@ -198,6 +208,14 @@ def run_survey(client, registry, spec, on_event=None, on_phase=None):
         read_k=spec.read_k,
     )
 
+    def persist(extra_usage=None, extra_steps=0):
+        """阶段结束即落盘用量，失败或中断时也保住已消耗的 token。"""
+        usage = dict(result.usage or {})
+        _merge_usage(usage, extra_usage or {})
+        (target / "usage.json").write_text(
+            json.dumps(usage, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
     # 1) Plan：只产出检索式
     plan_registry = ToolRegistry()
     plan_registry.register(build_plan_tool(store))
@@ -212,15 +230,37 @@ def run_survey(client, registry, spec, on_event=None, on_phase=None):
         SURVEY_PLAN_TURNS,
         on_event,
         on_phase,
+        should_stop=should_stop,
+        on_failure=persist,
     )
     result.stages.append({"name": "plan", "steps": steps, "usage": usage})
     _merge_usage(result.usage, usage)
+    persist()
     result.plan = store.plan
-    queries = plan_queries(store.plan)
+    query_groups = plan_query_groups(store.plan)
+    queries = [query for group in query_groups for query in group]
 
     # 2) 检索 + 逐级放宽（纯代码，不消耗模型额度）
     _phase(on_phase, "collect", "start", queries=len(queries))
-    papers, provenance = run_ladder(queries, spec.target_min, spec.target_max)
+    window = spec.timeframe or parse_timeframe(spec.topic)
+    papers, provenance = run_ladder(
+        query_groups,
+        spec.target_min,
+        spec.target_max,
+        should_stop=should_stop,
+        keep=window.keep,
+    )
+    stopped = bool(provenance.get("stopped"))
+    if stopped and not papers:
+        _phase(on_phase, "collect", "stopped", count=0)
+        usage_path = target / "usage.json"
+        if usage_path.exists():
+            usage_path.unlink()
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+        raise WorkflowCancelled("collect")
     if provenance["status"] == "partial":
         _phase(
             on_phase,
@@ -239,7 +279,7 @@ def run_survey(client, registry, spec, on_event=None, on_phase=None):
         _phase(
             on_phase,
             "collect",
-            "done",
+            "stopped" if stopped else "done",
             count=provenance["count"],
             steps=0,
             usage={},
@@ -247,24 +287,31 @@ def run_survey(client, registry, spec, on_event=None, on_phase=None):
         )
     result.stages.append({"name": "collect", "steps": 0, "usage": {}})
 
-    # 3) Digest：清单落盘 + 注册表
+    # 3) Digest：清单落盘 + 注册表（停止时按已完成成果归档）
     papers_path = target / "papers.jsonl"
     write_papers(papers_path, papers)
     entry = {
         "survey_id": survey_id,
         "topic": spec.topic,
+        "title": survey_title(spec.topic),
         "mode": spec.mode,
         "level": spec.level,
         "count": len(papers),
-        "status": provenance["status"],
-        "shortfall": provenance["shortfall"],
+        "status": "done" if stopped else provenance["status"],
+        "shortfall": 0 if stopped else provenance["shortfall"],
+        "stopped": stopped,
+        "target_min": spec.target_min,
+        "target_max": spec.target_max,
         "max_level": provenance["max_level"],
         "queries": queries,
         "levels": provenance["levels"],
         "errors": provenance["errors"],
+        "filtered": provenance.get("filtered", 0),
+        "usage": result.usage,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
     write_index(root, entry)
+    persist()
 
     result.survey = entry
     result.paths = {

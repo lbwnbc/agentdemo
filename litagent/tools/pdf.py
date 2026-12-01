@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 import requests
 
+from litagent.net import proxy_map
 from litagent.tools.base import Tool
 from litagent.workspace import session_dir
 
@@ -62,7 +63,12 @@ def fetch_pdf(arxiv_id, pdf_url=None, force=False):
         raise ValueError("pdf_url 必须是 http/https 链接")
 
     try:
-        response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=60)
+        response = requests.get(
+            url,
+            headers={"User-Agent": USER_AGENT},
+            timeout=60,
+            proxies=proxy_map(url),
+        )
     except requests.RequestException as exc:
         raise ValueError("下载失败: {}".format(exc))
     if response.status_code != 200:
@@ -159,6 +165,8 @@ READ_PAPER_TOOL = Tool(
         "required": ["arxiv_id"],
     },
     handler=read_paper,
+    # 正文本身已按 max_chars 截断，这里放宽上限，避免 JSON 层再被压缩。
+    max_output_chars=22000,
 )
 
 PDF_TOOLS = [FETCH_PDF_TOOL, READ_PAPER_TOOL]

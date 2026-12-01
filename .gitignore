@@ -9,6 +9,7 @@ venv/
 .env
 .env.*
 !.env.example
+.litagent_settings.json
 
 # IDE
 .idea/

@@ -14,11 +14,13 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from litagent.agent import run_loop
+from litagent.naming import apply_report_title
 from litagent.prompt import load_workflow_prompt
 from litagent.run_spec import RunSpec, resolve
-from litagent.search_ladder import normalise_id, plan_queries, run_ladder
+from litagent.search_ladder import normalise_id, plan_query_groups, run_ladder
 from litagent.select import select_top_k
 from litagent.tools.registry import ToolRegistry
 from litagent.tools.workflow_tools import (
@@ -27,6 +29,8 @@ from litagent.tools.workflow_tools import (
     build_plan_tool,
     build_report_tool,
 )
+from litagent.timeframe import parse_timeframe
+from litagent.venues import appendix_markdown
 from litagent.workspace import session_dir
 
 PLAN_TURNS = 2
@@ -34,11 +38,33 @@ SYNTHESIS_TURNS = 2
 
 EVIDENCE_REF = re.compile(r"\[e(\d+)\]")
 ARXIV_REF = re.compile(r"arXiv:\s*(\d{4}\.\d{4,5})(?:v\d+)?", re.IGNORECASE)
-DOI_REF = re.compile(r"10\.\d{4,}/[^\s，。；、）)\]]+")
+DOI_REF = re.compile(r"10\.\d{4,}/[^\s，。；、）)\]】*`|<>]+")
 
 
 class WorkflowError(Exception):
     """某个阶段连续两次没有产出结构化结果。"""
+
+
+class WorkflowCancelled(Exception):
+    """用户手动停止：已完成的阶段产物保留，当前阶段中途的产物丢弃。"""
+
+    def __init__(self, phase):
+        self.phase = phase
+        super().__init__("已在 {} 阶段手动停止".format(phase))
+
+
+def _discard_stage_files(target, name):
+    """停止时清理当前阶段写了一半的文件，避免留下半成品。"""
+    files = {
+        "plan": ("plan.json",),
+        "collect": ("candidates.jsonl", "selected.json", "evidence.jsonl"),
+        "outline": ("outline.md",),
+        "report": ("report.md",),
+    }.get(name, ())
+    for filename in files:
+        path = target / filename
+        if path.exists():
+            path.unlink()
 
 
 @dataclass
@@ -68,7 +94,11 @@ def workflow_dir():
 
 
 def _normalise_arxiv_id(value):
-    return str(value or "").strip().lower().split("v")[0]
+    return re.sub(r"v\d+$", "", str(value or "").strip().lower())
+
+
+def _normalise_doi(value):
+    return str(value or "").strip().rstrip(".,;:）)]】*`").lower()
 
 
 def validate_citations(report, evidence):
@@ -100,12 +130,10 @@ def validate_citations(report, evidence):
             )
 
     known_dois = set(
-        record.get("doi", "").rstrip(".").lower()
-        for record in citable
-        if record.get("doi")
+        _normalise_doi(record.get("doi")) for record in citable if record.get("doi")
     )
     for found in DOI_REF.findall(report):
-        if found.rstrip(".").lower() not in known_dois:
+        if _normalise_doi(found) not in known_dois:
             issues.append("引用了证据库之外的 DOI {}".format(found))
 
     return issues
@@ -174,6 +202,28 @@ def _validate_collect(store, plan, target_min, papers=None):
     return problems
 
 
+def _allowed_failures(total):
+    """精读允许失败篇数：不超过选中篇数的 1/3；单篇时零容忍。"""
+    return max(1, total // 3) if total > 1 else 0
+
+
+def _resume_collect_problems(target, store):
+    """恢复会话时校验已落盘证据；不合格则清空，让 Collect 重新跑。
+
+    没有 selected.json（老版本产物）时无法对照，放行交给后续流程。
+    """
+    selected = _read_json(target / "selected.json", []) or []
+    if not selected:
+        return []
+    fulltext_ids = {
+        normalise_id(record["arxiv_id"])
+        for record in store.evidence
+        if record.get("source", "fulltext") == "fulltext"
+    }
+    required = max(1, (len(selected) + 1) // 2)
+    return _validate_collect(store, store.plan, required, papers=fulltext_ids)
+
+
 def _merge_usage(total, usage):
     for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
         total[key] = total.get(key, 0) + (usage or {}).get(key, 0)
@@ -214,6 +264,34 @@ def _evidence_text(evidence, fulltext_only=False):
 def _write_jsonl(path, records):
     lines = [json.dumps(record, ensure_ascii=False) for record in records]
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def _write_usage(target, result, base=None, extra_usage=None, extra_steps=0):
+    """落盘本轮用量，供 Web 读取历史会话的 token 统计。
+
+    base 是运行开始时的历史累计，重复调用不会重复累加；
+    extra_usage/extra_steps 用于失败或中断阶段未并入 result 的消耗。
+    """
+    base = base or {}
+    usage = dict(result.usage or {})
+    _merge_usage(usage, extra_usage or {})
+    payload = {
+        "mode": result.mode,
+        "level": result.level,
+        "topic": result.topic,
+        "prompt_tokens": int(base.get("prompt_tokens") or 0)
+        + int(usage.get("prompt_tokens") or 0),
+        "completion_tokens": int(base.get("completion_tokens") or 0)
+        + int(usage.get("completion_tokens") or 0),
+        "total_tokens": int(base.get("total_tokens") or 0)
+        + int(usage.get("total_tokens") or 0),
+        "steps": int(base.get("steps") or 0)
+        + sum(int(stage.get("steps") or 0) for stage in result.stages)
+        + int(extra_steps or 0),
+        "finished_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    path = target / "usage.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _read_json(path, default):
@@ -289,6 +367,8 @@ def _run_stage(
     on_event,
     on_phase,
     attempts=2,
+    should_stop=None,
+    on_failure=None,
 ):
     """跑一个阶段；validator 返回问题列表，空列表表示产物合格。"""
     messages = [
@@ -306,9 +386,16 @@ def _run_stage(
             messages,
             max_turns=max_turns,
             on_event=on_event,
+            should_stop=should_stop,
         )
         steps_total += result.steps
         _merge_usage(usage_total, result.usage)
+
+        if result.stop_reason == "interrupted":
+            _phase(on_phase, name, "stopped")
+            if on_failure is not None:
+                on_failure(usage_total, steps_total)
+            raise WorkflowCancelled(name)
 
         problems = validator()
         if not problems:
@@ -326,6 +413,8 @@ def _run_stage(
         messages.append({"role": "user", "content": _retry_message(name, problems)})
 
     _phase(on_phase, name, "failed", problems=problems)
+    if on_failure is not None:
+        on_failure(usage_total, steps_total)
     raise WorkflowError(
         "阶段 {} 连续 {} 次没有产出合格结果：{}".format(
             name, attempts, "；".join(problems)
@@ -342,6 +431,8 @@ def _run_report_stage(
     on_event,
     on_phase,
     attempts=2,
+    should_stop=None,
+    on_failure=None,
 ):
     """报告阶段允许降级：两次校验都失败时保留报告并把问题写进文件。"""
     messages = [
@@ -359,9 +450,16 @@ def _run_report_stage(
             messages,
             max_turns=SYNTHESIS_TURNS,
             on_event=on_event,
+            should_stop=should_stop,
         )
         steps_total += result.steps
         _merge_usage(usage_total, result.usage)
+
+        if result.stop_reason == "interrupted":
+            _phase(on_phase, "report", "stopped")
+            if on_failure is not None:
+                on_failure(usage_total, steps_total)
+            raise WorkflowCancelled("report")
 
         if not store.report:
             issues = ["未提交报告"]
@@ -387,20 +485,42 @@ def _run_report_stage(
     return steps_total, usage_total, issues
 
 
-def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=False):
+def run_workflow(
+    client,
+    registry,
+    spec,
+    on_event=None,
+    on_phase=None,
+    resume=False,
+    should_stop=None,
+):
     """执行一次完整的三阶段调研，产物写入 workspace/<session>/workflow/。
 
     spec 传 RunSpec，或直接传主题字符串（等价于 deep/low）。
     resume=True 时读取已落盘的 plan.json / evidence.jsonl / outline.md，
     跳过对应阶段，用于阶段失败后接着跑而不重烧 token。
+    should_stop 是用户手动停止的判定函数：一旦为真，已完成阶段的产物保留，
+    当前阶段中途的产物丢弃（见 _discard_stage_files）。
     """
     if not isinstance(spec, RunSpec):
         spec = resolve(spec)
     if spec.mode == "survey":
         from litagent.survey import run_survey
 
-        return run_survey(client, registry, spec, on_event=on_event, on_phase=on_phase)
+        return run_survey(
+            client,
+            registry,
+            spec,
+            on_event=on_event,
+            on_phase=on_phase,
+            should_stop=should_stop,
+        )
     on_phase = _phase_with_meta(on_phase, spec)
+
+    def stop_now(name):
+        if should_stop is not None and should_stop():
+            _phase(on_phase, name, "stopped")
+            raise WorkflowCancelled(name)
 
     # 清单导入（第 13 步）：候选池在 Plan 之前就确定，清单无效时立即失败。
     imported = None
@@ -428,6 +548,7 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             "evidence.jsonl",
             "outline.md",
             "report.md",
+            "usage.json",
         ):
             stale = target / filename
             if stale.exists():
@@ -437,7 +558,15 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
         store.evidence = _read_jsonl(target / "evidence.jsonl")
         store.outline = _read_text(target / "outline.md") or None
 
+    # 运行开始时记下历史累计；之后每个阶段结束都落盘一次，失败或中断也能保住
+    # 已消耗的 token（重复调用不会重复累加）。
+    base_usage = _read_json(target / "usage.json", {}) or {}
+
+    def persist(extra_usage=None, extra_steps=0):
+        _write_usage(target, result, base_usage, extra_usage, extra_steps)
+
     # 1) Plan
+    stop_now("plan")
     if store.plan:
         _phase(on_phase, "plan", "skipped")
         result.stages.append({"name": "plan", "steps": 0, "usage": {}})
@@ -450,22 +579,40 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             plan_registry,
             "plan",
             load_workflow_prompt("plan"),
-            "研究主题：{}".format(topic),
+            "研究主题：{}\n\n本轮要求：{}".format(topic, spec.describe()),
             lambda: [] if store.plan else ["还没有调用 submit_plan"],
             PLAN_TURNS,
             on_event,
             on_phase,
+            should_stop=should_stop,
+            on_failure=persist,
         )
         result.stages.append({"name": "plan", "steps": steps, "usage": usage})
         _merge_usage(result.usage, usage)
+        persist()
     result.plan = store.plan
     if isinstance(store.plan, dict):
         store.plan["candidate_source"] = _candidate_source(spec)
         _write_plan(target, store.plan)
 
     # 2) Collect（deep：候选集 → Select Top-K → 逐篇精读）
+    stop_now("collect")
     candidates_path = target / "candidates.jsonl"
     selected_path = target / "selected.json"
+    if store.evidence:
+        resumed_problems = _resume_collect_problems(target, store)
+        if resumed_problems:
+            _phase(
+                on_phase,
+                "collect",
+                "retry",
+                attempt=0,
+                problems=["复用产物未通过校验，重新检索："] + resumed_problems,
+            )
+            store.evidence = []
+            stale_evidence = target / "evidence.jsonl"
+            if stale_evidence.exists():
+                stale_evidence.unlink()
     if store.evidence:
         _phase(on_phase, "collect", "skipped", count=len(store.evidence))
         result.stages.append({"name": "collect", "steps": 0, "usage": {}})
@@ -482,9 +629,18 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             if candidates:
                 provenance = {"status": "resumed", "count": len(candidates)}
             else:
+                window = spec.timeframe or parse_timeframe(topic)
                 candidates, provenance = run_ladder(
-                    plan_queries(store.plan), spec.target_min, spec.target_max
+                    plan_query_groups(store.plan),
+                    spec.target_min,
+                    spec.target_max,
+                    should_stop=should_stop,
+                    keep=window.keep,
                 )
+                if provenance.get("stopped"):
+                    _phase(on_phase, "collect", "stopped")
+                    _discard_stage_files(target, "collect")
+                    raise WorkflowCancelled("collect")
                 _write_jsonl(candidates_path, candidates)
         if provenance.get("status") == "partial":
             result.partial = {
@@ -513,8 +669,20 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             raise WorkflowError("候选集为空，没有可精读的论文；请检查检索式或网络")
 
         outcome = read_papers(
-            client, registry, selected, store.plan, store, on_event, on_phase
+            client,
+            registry,
+            selected,
+            store.plan,
+            store,
+            on_event,
+            on_phase,
+            should_stop=should_stop,
         )
+        if outcome.get("stopped"):
+            _phase(on_phase, "collect", "stopped")
+            persist(outcome["usage"], outcome["steps"])
+            _discard_stage_files(target, "collect")
+            raise WorkflowCancelled("collect")
         result.stages.append(
             {
                 "name": "collect",
@@ -526,27 +694,46 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             }
         )
         _merge_usage(result.usage, outcome["usage"])
+        persist()
 
         fulltext_ids = {
             normalise_id(record["arxiv_id"])
             for record in store.evidence
             if record.get("source", "fulltext") == "fulltext"
         }
-        # 精读失败的论文直接判失败；只读到摘要的论文记 degraded，
-        # 但可引用（全文）篇数必须过半，否则报告没有可引用的证据。
+        # 单篇精读失败不终止整轮：失败篇数不超过 1/3 时降级继续，
+        # 失败篇目没有证据卡，自然退出大纲与报告；超过阈值才判失败。
+        allowed_failures = _allowed_failures(len(selected))
+        failed = list(outcome["failed"])
         required_fulltext = max(1, (len(selected) + 1) // 2)
-        problems = _validate_collect(
-            store, store.plan, required_fulltext, papers=fulltext_ids
-        )
-        for arxiv_id in outcome["failed"]:
-            problems.append("精读没有产出任何证据：{}".format(arxiv_id))
+        problems = []
+        if len(failed) > allowed_failures:
+            problems.append(
+                "精读失败 {}/{} 篇，超过允许的 {} 篇：{}".format(
+                    len(failed), len(selected), allowed_failures, "、".join(failed)
+                )
+            )
+        if len(fulltext_ids) < required_fulltext:
+            problems.append(
+                "可引用（全文级）证据只覆盖 {} 篇，要求至少 {} 篇（本轮选中 {} 篇）".format(
+                    len(fulltext_ids), required_fulltext, len(selected)
+                )
+            )
+        # 失败篇目没有证据卡，证据库覆盖数按实际成功的篇数校验。
+        expected_papers = max(0, len(selected) - len(failed))
+        problems.extend(_validate_collect(store, store.plan, expected_papers))
         if problems:
             _phase(on_phase, "collect", "failed", problems=problems)
             raise WorkflowError(
                 "精读完成度不足：{}".format("；".join(problems))
             )
 
-        degraded = bool(outcome["failed"] or outcome["abstract"] or result.partial)
+        degraded = bool(failed or outcome["abstract"] or result.partial)
+        degraded_problems = []
+        if failed:
+            degraded_problems.append(
+                "{} 篇精读失败已排除：{}".format(len(failed), "、".join(failed))
+            )
         _phase(
             on_phase,
             "collect",
@@ -554,9 +741,10 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             count=len(fulltext_ids),
             candidates=provenance.get("count"),
             selected=len(selected),
-            failed=outcome["failed"],
+            failed=failed,
             abstract=outcome["abstract"],
             partial=result.partial,
+            problems=degraded_problems,
             steps=outcome["steps"],
             usage=outcome["usage"],
         )
@@ -564,6 +752,7 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
     result.evidence = list(store.evidence)
 
     # 3) Synthesize：大纲
+    stop_now("outline")
     if store.outline:
         _phase(on_phase, "outline", "skipped")
         result.stages.append({"name": "outline", "steps": 0, "usage": {}})
@@ -586,13 +775,17 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
             SYNTHESIS_TURNS,
             on_event,
             on_phase,
+            should_stop=should_stop,
+            on_failure=persist,
         )
         result.stages.append({"name": "outline", "steps": steps, "usage": usage})
         _merge_usage(result.usage, usage)
         (target / "outline.md").write_text(store.outline, encoding="utf-8")
+        persist()
     result.outline = store.outline
 
     # 3) Synthesize：报告 + 引用校验
+    stop_now("report")
     report_registry = ToolRegistry()
     report_registry.register(build_report_tool(store))
     _phase(on_phase, "report", "start")
@@ -610,9 +803,11 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
         "请基于大纲与证据库提交最终报告。",
         on_event,
         on_phase,
+        should_stop=should_stop,
+        on_failure=persist,
     )
     result.issues = issues
-    result.report = store.report or ""
+    result.report = apply_report_title(store.report or "", topic)
     if issues:
         result.report = "{}\n\n## 自检未通过\n\n{}\n".format(
             result.report,
@@ -629,10 +824,12 @@ def run_workflow(client, registry, spec, on_event=None, on_phase=None, resume=Fa
                 result.partial["shortfall"],
             ),
         )
+    result.report += appendix_markdown(store.evidence)
     (target / "report.md").write_text(result.report, encoding="utf-8")
     result.stages.append({"name": "report", "steps": steps, "usage": usage})
     _merge_usage(result.usage, usage)
 
+    persist()
     result.paths = {
         "plan": str(target / "plan.json"),
         "evidence": str(target / "evidence.jsonl"),
