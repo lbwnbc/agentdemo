@@ -272,6 +272,11 @@ def main():
     parser.add_argument("--web", action="store_true", help="启动本地 Web 交互界面")
     parser.add_argument("--port", type=int, default=8000, help="Web 界面端口，默认 8000")
     parser.add_argument(
+        "--host",
+        default=None,
+        help="Web 监听地址；默认读取 LITAGENT_HOST，未设置则 127.0.0.1",
+    )
+    parser.add_argument(
         "--eval",
         action="store_true",
         help="跑评测基线：eval/cases/ 的用例 × 六种模式/档位组合，输出对比表",
@@ -302,7 +307,7 @@ def main():
         return
 
     if args.web:
-        serve_web(port=args.port)
+        serve_web(host=args.host, port=args.port)
         return
 
     if args.export:

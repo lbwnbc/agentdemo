@@ -1,0 +1,11 @@
+litagent.lab.internal {
+	# 内网自签证书；若实验室有内部 CA，把 tls internal 换成证书路径
+	tls internal
+	encode gzip
+
+	reverse_proxy 127.0.0.1:8000 {
+		# SSE 必须即时刷新，否则阶段事件会被缓冲
+		flush_interval -1
+		header_up X-Forwarded-For {remote_host}
+	}
+}

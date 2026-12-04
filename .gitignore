@@ -10,6 +10,7 @@ venv/
 .env.*
 !.env.example
 .litagent_settings.json
+config/users.json
 
 # IDE
 .idea/
@@ -20,3 +21,4 @@ workspace/
 .cache/
 logs/
 *.pdf
+.trae-html-share-packages/

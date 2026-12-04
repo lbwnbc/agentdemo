@@ -17,11 +17,15 @@ import shutil
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from litagent import auth, quota
+from litagent.chat import run_chat
+from litagent.compaction import compact_messages
 from litagent.config import (
     PROJECT_ROOT,
     _load_dotenv,
@@ -31,9 +35,18 @@ from litagent.config import (
     save_config,
     settings_file,
 )
+from litagent.context import bind
+from litagent.llm.base import LLMError
 from litagent.llm.openai_compat import OpenAICompatClient
 from litagent.naming import survey_title, topic_label
+from litagent.runs import (
+    append_record,
+    latest_workflow_dir,
+    new_run_id,
+    read_records,
+)
 from litagent.run_spec import PRESETS, resolve
+from litagent.session import load_messages
 from litagent.survey import read_index
 from litagent.tools import build_default_registry
 from litagent.types import AgentEvent
@@ -41,6 +54,8 @@ from litagent.workflow import WorkflowCancelled, WorkflowError, run_workflow
 from litagent.workspace import (
     delete_session,
     read_session_meta,
+    run_dir,
+    safe_run_id,
     session_path,
     workspace_root,
     write_session_meta,
@@ -76,8 +91,11 @@ def safe_session(value):
     return name
 
 
-def workflow_paths(session):
-    return workspace_root() / session / "workflow"
+def workflow_paths(session, run_id=None):
+    """指定 run 的产物目录；不传时取最近一次运行（兼容旧的 workflow/）。"""
+    if run_id:
+        return session_path(session) / "runs" / run_id / "workflow"
+    return latest_workflow_dir(session)
 
 
 def _read_json(path):
@@ -117,9 +135,9 @@ def _clip(text, limit):
     return text[:limit] + ("…" if len(text) > limit else "")
 
 
-def read_artifacts(session):
+def read_artifacts(session, run_id=None):
     """读取会话已落盘的工作流产物，用于页面直接预览历史结果。"""
-    base = workflow_paths(session)
+    base = workflow_paths(session, run_id)
     plan = _read_json(base / "plan.json")
     evidence = _read_jsonl(base / "evidence.jsonl")
     outline = _read_text(base / "outline.md")
@@ -134,6 +152,7 @@ def read_artifacts(session):
     return {
         "topic": usage.get("topic", ""),
         "session": session,
+        "run_id": run_id or "",
         "plan": plan,
         "evidence": evidence,
         "outline": outline,
@@ -152,12 +171,29 @@ def read_artifacts(session):
     }
 
 
+def _latest_workflow_for(path):
+    """会话目录下的最近一次 workflow；兼容旧布局。"""
+    runs = path / "runs"
+    candidates = []
+    if runs.is_dir():
+        for item in runs.iterdir():
+            workflow = item / "workflow"
+            report = workflow / "report.md"
+            if report.exists():
+                candidates.append((report.stat().st_mtime, workflow))
+    if candidates:
+        candidates.sort(reverse=True)
+        return candidates[0][1]
+    return path / "workflow"
+
+
 def _session_has_artifacts(path):
-    base = path / "workflow"
+    base = _latest_workflow_for(path)
     return (
         (base / "plan.json").exists()
         or (base / "evidence.jsonl").exists()
         or (base / "report.md").exists()
+        or (path / "runs").exists()
         or (path / "surveys").exists()
         or (path / "session.jsonl").exists()
     )
@@ -186,7 +222,7 @@ def list_sessions():
                 continue
         if not has_artifacts and not temporary:
             continue
-        base = path / "workflow"
+        base = _latest_workflow_for(path)
         report = base / "report.md"
         evidence = base / "evidence.jsonl"
         count = 0
@@ -312,7 +348,7 @@ def delete_survey(session, survey_id):
     return {"survey_id": survey_id}
 
 
-def _describe_event(event, tool_names):
+def _describe_event(event, tool_names, max_chars=420):
     """把 Event 转成前端可渲染的小体积 JSON，避免把完整消息塞进 SSE。"""
     kind = event.type
     data = event.data or {}
@@ -331,7 +367,7 @@ def _describe_event(event, tool_names):
         ]
         return {
             "kind": "message",
-            "content": _clip(message.get("content"), 420),
+            "content": _clip(message.get("content"), max_chars),
             "tool_calls": calls,
             "usage": data.get("usage") or {},
         }
@@ -358,7 +394,7 @@ def _describe_event(event, tool_names):
             "kind": "tool_end",
             "tool": tool_names.get(result.tool_call_id, "tool"),
             "error": bool(result.is_error),
-            "content": _clip(result.content, 360),
+            "content": _clip(result.content, min(max_chars, 800)),
         }
 
     if kind == AgentEvent.AGENT_END:
@@ -375,12 +411,16 @@ def _describe_event(event, tool_names):
 class Job:
     """一次工作流执行：缓存全部事件，供迟到的浏览器从 0 回放。"""
 
-    def __init__(self, topic, session, resume, spec):
+    def __init__(self, topic, session, resume, spec, user, run_id, llm=None):
         self.id = uuid.uuid4().hex[:10]
         self.topic = topic
         self.session = session
         self.resume = resume
         self.spec = spec
+        self.user = user
+        self.run_id = run_id
+        self.llm = dict(llm or {})
+        self.position = 0
         self.events = []
         self.stages = {
             name: "pending" for name in MODE_PHASES.get(spec.mode, PHASES)
@@ -424,6 +464,7 @@ class Job:
     def snapshot(self):
         return {
             "id": self.id,
+            "run_id": self.run_id,
             "topic": self.topic,
             "session": self.session,
             "resume": self.resume,
@@ -435,16 +476,21 @@ class Job:
             "done": self.done,
             "stopping": self.stopped,
             "error": self.error,
+            "position": self.position,
         }
 
 
 class JobManager:
-    """单任务管理器：同一时间只跑一个工作流。"""
+    """FIFO 队列 + 单 worker；聊天请求不经过这里，避免被长任务阻塞。"""
 
-    def __init__(self):
+    def __init__(self, max_pending=20):
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._jobs = {}
+        self._pending = []
         self._current = None
+        self._worker = None
+        self.max_pending = max_pending
 
     def get(self, job_id):
         if not job_id:
@@ -454,119 +500,230 @@ class JobManager:
     def current(self):
         return self._current
 
-    def start(self, topic, session, resume, spec):
+    def position(self, job):
         with self._lock:
-            if self._current is not None and not self._current.done:
-                raise RuntimeError("已有调研任务在运行，请等待完成")
-            job = Job(topic, session, resume, spec)
+            if job is self._current:
+                return 0
+            for index, item in enumerate(self._pending, 1):
+                if item is job:
+                    return index
+            return 0
+
+    def start(self, topic, session, resume, spec, user, llm=None):
+        with self._cond:
+            if len(self._pending) >= self.max_pending:
+                raise RuntimeError("排队任务已满，请稍后再试")
+            if any(item.user == user for item in self._pending):
+                raise RuntimeError("你已有一个排队中的任务")
+            if (
+                self._current is not None
+                and not self._current.done
+                and self._current.user == user
+            ):
+                raise RuntimeError("你已有一个运行中的任务")
+            job = Job(
+                topic, session, resume, spec, user, new_run_id(), llm=llm
+            )
             self._jobs[job.id] = job
-            self._current = job
-            thread = threading.Thread(target=self._run, args=(job,), daemon=True)
-            thread.start()
+            self._pending.append(job)
+            job.position = len(self._pending)
+            job.push({"kind": "queued", "position": job.position})
+            self._ensure_worker()
+            # worker 空闲时正阻塞在 _cond.wait()，入队后必须唤醒它，
+            # 否则只有第一个任务会被执行。
+            self._cond.notify()
             return job
 
-    def _run(self, job):
-        previous_session = os.environ.get("LITAGENT_SESSION")
-        os.environ["LITAGENT_SESSION"] = job.session
-        tool_names = {}
-        current_phase = {"name": "plan"}
-        active_phase = {"name": None}
+    def _ensure_worker(self):
+        if self._worker is None or not self._worker.is_alive():
+            self._worker = threading.Thread(target=self._worker_loop, daemon=True)
+            self._worker.start()
 
-        def on_event(event):
-            payload = _describe_event(event, tool_names)
-            payload["phase"] = current_phase["name"]
-            job.push(payload)
+    def _worker_loop(self):
+        while True:
+            with self._cond:
+                while not self._pending:
+                    self._cond.wait()
+                job = self._pending.pop(0)
+                self._current = job
+                job.position = 0
+                for index, item in enumerate(self._pending, 1):
+                    item.position = index
+            job.push({"kind": "started"})
+            try:
+                self._run(job)
+            except Exception as exc:  # 兜底：任何未捕获异常都要收尾
+                if not job.done:
+                    job.push(
+                        {
+                            "kind": "finished",
+                            "ok": False,
+                            "error": "{}: {}".format(type(exc).__name__, exc),
+                        }
+                    )
+            finally:
+                with self._cond:
+                    if self._current is job:
+                        self._current = None
+                    self._trim()
+                    self._cond.notify_all()
 
-        def on_phase(name, status, info):
-            if status == "start":
-                current_phase["name"] = name
-                active_phase["name"] = name
-            elif status in ("done", "failed", "degraded", "skipped", "stopped"):
-                if active_phase["name"] == name:
-                    active_phase["name"] = None
-            payload = {
-                "kind": "phase",
-                "phase": name,
-                "status": status,
-                "info": info or {},
-            }
-            job.push(payload)
+    def _trim(self):
+        if len(self._jobs) <= 200:
+            return
+        done = sorted(
+            (item for item in self._jobs.values() if item.done),
+            key=lambda item: item.created,
+        )
+        for item in done[: len(self._jobs) - 200]:
+            self._jobs.pop(item.id, None)
 
-        try:
-            settings = load_settings()
-            client = OpenAICompatClient(settings)
-            result = run_workflow(
-                client,
-                build_default_registry(),
-                job.spec,
-                on_event=on_event,
-                on_phase=on_phase,
-                resume=job.resume,
-                should_stop=job.should_stop,
-            )
-            job.result = {
-                "topic": result.topic,
-                "session": job.session,
-                "mode": result.mode,
-                "level": result.level,
-                "target_min": result.target_min,
-                "target_max": result.target_max,
-                "read_k": result.read_k,
-                "plan": result.plan,
-                "survey": result.survey,
-                "partial": result.partial,
-                "evidence": result.evidence,
-                "outline": result.outline,
-                "report": result.report,
-                "issues": result.issues,
-                "usage": result.usage,
-                "stages": result.stages,
-                "paths": result.paths,
-                "stats": {
-                    "tokens": result.usage.get("total_tokens", 0),
-                    "steps": sum(stage.get("steps", 0) for stage in result.stages),
-                    "evidence": len(result.evidence),
-                    "issues": len(result.issues),
-                },
-                "source": "run",
-                "stopped": bool(result.survey and result.survey.get("stopped")),
-            }
-            job.push(
-                {
-                    "kind": "finished",
-                    "ok": True,
-                    "stopped": job.result["stopped"],
-                    "stats": job.result["stats"],
-                }
-            )
-        except WorkflowCancelled as exc:
-            # 深度模式中途停止：已完成的阶段产物保留，当前阶段产物已在
-            # run_workflow 里丢弃，这里只负责收尾事件。
-            job.stopped = True
-            job.push({"kind": "finished", "ok": False, "stopped": True, "error": str(exc)})
-        except Exception as exc:
-            if isinstance(exc, WorkflowError):
-                job.error = str(exc)
+    def _record(self, job, status, result=None):
+        record = {
+            "run_id": job.run_id,
+            "mode": job.spec.mode,
+            "level": job.spec.level,
+            "topic": job.topic,
+            "status": status,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        if result is not None:
+            if result.survey:
+                record["candidates"] = result.survey.get("count") or 0
             else:
-                job.error = "{}: {}".format(type(exc).__name__, exc)
-            # 阶段内部抛异常（如 LLM 网络失败）不会走 validator 的 failed 回调，
-            # 这里补一条 phase failed，避免界面一直停在“进行中”
-            if active_phase["name"]:
+                collect = next(
+                    (item for item in result.stages if item.get("name") == "collect"),
+                    {},
+                )
+                record["candidates"] = collect.get("candidates") or 0
+            record["evidence"] = len(result.evidence or [])
+            record["issues"] = len(result.issues or [])
+            record["tokens"] = (result.usage or {}).get("total_tokens", 0)
+        try:
+            append_record(job.session, record)
+        except Exception:
+            pass
+
+    def _run(self, job):
+        with bind(user=job.user, session=job.session, run=job.run_id):
+            tool_names = {}
+            current_phase = {"name": "plan"}
+            active_phase = {"name": None}
+
+            def on_event(event):
+                payload = _describe_event(event, tool_names)
+                payload["phase"] = current_phase["name"]
+                job.push(payload)
+
+            def on_phase(name, status, info):
+                if status == "start":
+                    current_phase["name"] = name
+                    active_phase["name"] = name
+                elif status in ("done", "failed", "degraded", "skipped", "stopped"):
+                    if active_phase["name"] == name:
+                        active_phase["name"] = None
+                payload = {
+                    "kind": "phase",
+                    "phase": name,
+                    "status": status,
+                    "info": info or {},
+                }
+                job.push(payload)
+
+            try:
+                settings = load_settings()
+                if job.llm:
+                    settings = replace(settings, **job.llm)
+                client = OpenAICompatClient(settings)
+                result = run_workflow(
+                    client,
+                    build_default_registry(),
+                    job.spec,
+                    on_event=on_event,
+                    on_phase=on_phase,
+                    resume=job.resume,
+                    should_stop=job.should_stop,
+                )
+                job.result = {
+                    "run_id": job.run_id,
+                    "topic": result.topic,
+                    "session": job.session,
+                    "mode": result.mode,
+                    "level": result.level,
+                    "target_min": result.target_min,
+                    "target_max": result.target_max,
+                    "read_k": result.read_k,
+                    "plan": result.plan,
+                    "survey": result.survey,
+                    "partial": result.partial,
+                    "evidence": result.evidence,
+                    "outline": result.outline,
+                    "report": result.report,
+                    "issues": result.issues,
+                    "usage": result.usage,
+                    "stages": result.stages,
+                    "paths": result.paths,
+                    "stats": {
+                        "tokens": result.usage.get("total_tokens", 0),
+                        "steps": sum(
+                            stage.get("steps", 0) for stage in result.stages
+                        ),
+                        "evidence": len(result.evidence),
+                        "issues": len(result.issues),
+                    },
+                    "source": "run",
+                    "stopped": bool(result.survey and result.survey.get("stopped")),
+                }
+                self._record(job, "done", result)
                 job.push(
                     {
-                        "kind": "phase",
-                        "phase": active_phase["name"],
-                        "status": "failed",
-                        "info": {"problems": [job.error]},
+                        "kind": "finished",
+                        "ok": True,
+                        "run_id": job.run_id,
+                        "stopped": job.result["stopped"],
+                        "stats": job.result["stats"],
                     }
                 )
-            job.push({"kind": "error", "message": job.error})
-            job.push({"kind": "finished", "ok": False, "error": job.error})
-        finally:
-            if previous_session is None:
-                os.environ.pop("LITAGENT_SESSION", None)
-            else:
-                os.environ["LITAGENT_SESSION"] = previous_session
+            except WorkflowCancelled as exc:
+                # 深度模式中途停止：已完成的阶段产物保留，当前阶段产物已在
+                # run_workflow 里丢弃，这里只负责收尾事件。
+                job.stopped = True
+                self._record(job, "stopped")
+                job.push(
+                    {
+                        "kind": "finished",
+                        "ok": False,
+                        "stopped": True,
+                        "run_id": job.run_id,
+                        "error": str(exc),
+                    }
+                )
+            except Exception as exc:
+                if isinstance(exc, WorkflowError):
+                    job.error = str(exc)
+                else:
+                    job.error = "{}: {}".format(type(exc).__name__, exc)
+                # 阶段内部抛异常（如 LLM 网络失败）不会走 validator 的 failed 回调，
+                # 这里补一条 phase failed，避免界面一直停在“进行中”
+                if active_phase["name"]:
+                    job.push(
+                        {
+                            "kind": "phase",
+                            "phase": active_phase["name"],
+                            "status": "failed",
+                            "info": {"problems": [job.error]},
+                        }
+                    )
+                self._record(job, "failed")
+                job.push({"kind": "error", "message": job.error})
+                job.push(
+                    {
+                        "kind": "finished",
+                        "ok": False,
+                        "error": job.error,
+                        "run_id": job.run_id,
+                    }
+                )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -592,6 +749,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+
+        record = self._authenticate()
+        if record is None:
+            return self._send_json({"ok": False, "error": "未登录"}, 401)
+        with bind(user=record["name"]):
+            return self._dispatch_get(route, query)
+
+    def _dispatch_get(self, route, query):
+        if route == "/api/me":
+            return self._send_json(self._me())
         if route == "/api/status":
             return self._send_json(self._status())
         if route == "/api/settings":
@@ -599,24 +766,12 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/sessions":
             return self._send_json({"ok": True, "sessions": list_sessions()})
         if route == "/api/surveys":
-            job = self.manager.current()
-            default_session = (
-                job.session
-                if job is not None and not job.done and getattr(job, "session", None)
-                else os.environ.get("LITAGENT_SESSION", "default")
-            )
-            session = safe_session(query.get("session") or default_session)
+            session = safe_session(query.get("session") or self._default_session())
             return self._send_json(
                 {"ok": True, "session": session, "surveys": list_surveys(session)}
             )
         if route == "/api/survey":
-            job = self.manager.current()
-            default_session = (
-                job.session
-                if job is not None and not job.done and getattr(job, "session", None)
-                else os.environ.get("LITAGENT_SESSION", "default")
-            )
-            session = safe_session(query.get("session") or default_session)
+            session = safe_session(query.get("session") or self._default_session())
             try:
                 entry, papers = read_survey(session, query.get("id"))
             except ValueError as exc:
@@ -624,10 +779,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(
                 {"ok": True, "session": session, "survey": entry, "papers": papers}
             )
+        if route == "/api/timeline":
+            return self._timeline(query)
         if route == "/api/artifacts":
             session = safe_session(query.get("session"))
+            run_id = safe_run_id(query.get("run")) or None
             return self._send_json(
-                {"ok": True, "result": read_artifacts(session)}
+                {"ok": True, "result": read_artifacts(session, run_id)}
             )
         if route == "/api/result":
             return self._result(query)
@@ -637,11 +795,38 @@ class Handler(BaseHTTPRequestHandler):
             return self._stream(query)
         return self._send_json({"ok": False, "error": "接口不存在"}, 404)
 
+    def _discard_body(self):
+        """未读取的请求体会污染 keep-alive 的下一帧，提前排空。"""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            try:
+                self.rfile.read(length)
+            except Exception:
+                pass
+
     def do_POST(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/api/login":
+            return self._login()
+        record = self._authenticate()
+        if record is None:
+            self._discard_body()
+            return self._send_json({"ok": False, "error": "未登录"}, 401)
+        if self.headers.get("X-LitAgent") != "1":
+            self._discard_body()
+            return self._send_json({"ok": False, "error": "缺少请求标记"}, 403)
+        with bind(user=record["name"]):
+            return self._dispatch_post(parsed)
+
+    def _dispatch_post(self, parsed):
         if parsed.path not in (
             "/api/run",
+            "/api/chat",
             "/api/stop",
+            "/api/logout",
             "/api/settings",
             "/api/session/create",
             "/api/session/discard",
@@ -655,6 +840,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"ok": False, "error": "请求体不是合法 JSON"}, 400)
         if not isinstance(payload, dict):
             return self._send_json({"ok": False, "error": "请求体必须是对象"}, 400)
+        if parsed.path == "/api/logout":
+            return self._logout()
+        if parsed.path == "/api/chat":
+            return self._chat(payload)
         if parsed.path == "/api/stop":
             return self._stop(payload)
         if parsed.path == "/api/settings":
@@ -688,19 +877,38 @@ class Handler(BaseHTTPRequestHandler):
             )
         except ValueError as exc:
             return self._send_json({"ok": False, "error": str(exc)}, 400)
+        try:
+            llm = self._llm_override()
+        except ValueError as exc:
+            return self._send_json({"ok": False, "error": str(exc)}, 400)
+
+        user = self._record["name"]
+        if not llm and not quota.consume(user, "task", self._record):
+            return self._send_json(
+                {
+                    "ok": False,
+                    "error": "今日免费任务额度已用完，请在设置中填写自己的 API Key",
+                },
+                402,
+            )
         if read_session_meta(session).get("temporary"):
             # 临时会话第一次发言：按内容生成主题，转为正常会话。
             write_session_meta(session, title=topic_label(topic), temporary=False)
         title = read_session_meta(session).get("title") or session
         try:
-            job = self.manager.start(topic, session, resume, spec)
+            job = self.manager.start(
+                topic, session, resume, spec, user=user, llm=llm
+            )
         except RuntimeError as exc:
+            if not llm:
+                quota.refund(user, "task")
             return self._send_json({"ok": False, "error": str(exc)}, 409)
         return self._send_json(
             {
                 "ok": True,
                 "job": {
                     "id": job.id,
+                    "run_id": job.run_id,
                     "session": session,
                     "title": title,
                     "resume": resume,
@@ -708,9 +916,217 @@ class Handler(BaseHTTPRequestHandler):
                     "level": job.spec.level,
                     "target_min": job.spec.target_min,
                     "survey_ids": list(job.spec.survey_ids),
+                    "position": job.position,
                 },
             }
         )
+
+    # ---- 身份、会话与聊天 ----
+
+    def _authenticate(self):
+        name, token = auth.parse_cookie(self.headers.get("Cookie"))
+        if not name or not token:
+            self._record = None
+            return None
+        record = auth.verify(name, token)
+        self._record = record
+        return record
+
+    def _client_ip(self):
+        """反代后取真实来源 IP，避免所有用户共用 127.0.0.1 的登录限速桶。"""
+        peer = self.client_address[0] if self.client_address else ""
+        forwarded = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if peer in ("127.0.0.1", "::1") and forwarded:
+            return forwarded
+        return peer or "-"
+
+    def _login(self):
+        ip = self._client_ip()
+        if auth.login_rate_limited(ip):
+            return self._send_json({"ok": False, "error": "尝试过于频繁，请稍后再试"}, 429)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._send_json({"ok": False, "error": "请求体不是合法 JSON"}, 400)
+        name = str(payload.get("username") or "").strip()
+        token = str(payload.get("token") or "").strip()
+        record = auth.verify(name, token)
+        if record is None:
+            return self._send_json({"ok": False, "error": "用户名或访问令牌不正确"}, 401)
+        secure = os.environ.get("LITAGENT_COOKIE_SECURE") == "1"
+        self._record = record
+        self._send_json(
+            self._me_payload(record),
+            headers=[("Set-Cookie", auth.auth_cookie(name, token, secure=secure))],
+        )
+
+    def _logout(self):
+        self._send_json(
+            {"ok": True},
+            headers=[("Set-Cookie", auth.clear_cookie())],
+        )
+
+    def _me(self):
+        return self._me_payload(self._record)
+
+    def _me_payload(self, record):
+        return {
+            "ok": True,
+            "user": {
+                "name": record["name"],
+                "admin": bool(record.get("admin")),
+            },
+            "quota": quota.remaining(record["name"], record),
+        }
+
+    def _default_session(self):
+        job = self.manager.current()
+        if job is not None and not job.done and job.user == self._record["name"]:
+            return job.session
+        return "default"
+
+    def _llm_override(self):
+        key = str(self.headers.get("X-LLM-Key") or "").strip()
+        if not key:
+            return {}
+        if len(key) > 400:
+            raise ValueError("API Key 过长")
+        base = str(self.headers.get("X-LLM-Base") or "").strip().rstrip("/")
+        model = str(self.headers.get("X-LLM-Model") or "").strip()
+        if base and not re.match(r"^https?://[^\s]+$", base):
+            raise ValueError("Base URL 必须是 http(s) 地址")
+        if len(model) > 120:
+            raise ValueError("模型名过长")
+        data = {"api_key": key}
+        if base:
+            data["base_url"] = base
+        if model:
+            data["model"] = model
+        return data
+
+    def _timeline(self, query):
+        session = safe_session(query.get("session"))
+        messages = []
+        with bind(session=session):
+            for item in load_messages():
+                role = item.get("role")
+                if role not in ("user", "assistant"):
+                    continue
+                content = item.get("content") or ""
+                if role == "assistant" and not content:
+                    continue
+                messages.append(
+                    {
+                        "role": role,
+                        "content": _clip(content, 4000),
+                        "tool_calls": [
+                            (call.get("function") or {}).get("name", "")
+                            for call in item.get("tool_calls") or []
+                        ],
+                    }
+                )
+        return self._send_json(
+            {
+                "ok": True,
+                "session": session,
+                "messages": messages,
+                "runs": read_records(session, limit=50),
+            }
+        )
+
+    def _chat(self, payload):
+        message = " ".join(str(payload.get("message") or "").split())
+        if not message:
+            return self._send_json({"ok": False, "error": "消息不能为空"}, 400)
+        if len(message) > 4000:
+            return self._send_json({"ok": False, "error": "消息过长（上限 4000 字）"}, 400)
+        session = safe_session(payload.get("session"))
+        user = self._record["name"]
+        try:
+            llm = self._llm_override()
+        except ValueError as exc:
+            return self._send_json({"ok": False, "error": str(exc)}, 400)
+        if not llm and not quota.consume(user, "chat", self._record):
+            return self._send_json(
+                {
+                    "ok": False,
+                    "error": "今日免费对话额度已用完，请在设置中填写自己的 API Key",
+                },
+                402,
+            )
+        if read_session_meta(session).get("temporary"):
+            write_session_meta(session, title=topic_label(message), temporary=False)
+        try:
+            settings = load_settings()
+            if llm:
+                settings = replace(settings, **llm)
+        except RuntimeError as exc:
+            if not llm:
+                quota.refund(user, "chat")
+            return self._send_json({"ok": False, "error": str(exc)}, 400)
+
+        client = OpenAICompatClient(settings)
+        state = {"started": False, "broken": False}
+
+        def on_event(event):
+            if event.type == AgentEvent.MESSAGE:
+                state["started"] = True
+            payload = _describe_event(event, {}, max_chars=6000)
+            self._write_sse(payload, state)
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache, no-transform")
+        self.send_header("Connection", "close")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.close_connection = True
+
+        with bind(user=user, session=session):
+            try:
+                result = run_chat(
+                    client,
+                    session,
+                    message,
+                    on_event=on_event,
+                    should_stop=lambda: state["broken"],
+                    compact_threshold=settings.compact_threshold,
+                    compactor=lambda history: compact_messages(history, client),
+                )
+                self._write_sse(
+                    {
+                        "kind": "done",
+                        "stop_reason": result.stop_reason,
+                        "usage": result.usage,
+                        "steps": result.steps,
+                    },
+                    state,
+                )
+            except LLMError as exc:
+                if not state["started"]:
+                    quota.refund(user, "chat")
+                self._write_sse({"kind": "error", "message": str(exc)}, state)
+            except Exception as exc:
+                if not state["started"]:
+                    quota.refund(user, "chat")
+                self._write_sse(
+                    {
+                        "kind": "error",
+                        "message": "{}: {}".format(type(exc).__name__, exc),
+                    },
+                    state,
+                )
+
+    def _write_sse(self, payload, state):
+        if state.get("broken"):
+            return
+        try:
+            data = json.dumps(payload, ensure_ascii=False)
+            self.wfile.write(("data: {}\n\n".format(data)).encode("utf-8"))
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            state["broken"] = True
 
     # ---- 各接口实现 ----
 
@@ -721,11 +1137,9 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError:
             model = None
         job = self.manager.current()
-        session = (
-            job.session
-            if job is not None and not job.done and getattr(job, "session", None)
-            else os.environ.get("LITAGENT_SESSION", "default")
-        )
+        if job is not None and job.user != self._record["name"]:
+            job = None
+        session = job.session if job is not None and not job.done else "default"
         return {
             "ok": True,
             "model": model,
@@ -761,7 +1175,7 @@ class Handler(BaseHTTPRequestHandler):
             "api_key_hint": _mask_key(env.api_key),
         }
         current = active or fallback
-        return {
+        result = {
             "ok": True,
             "active": config["active"],
             "profiles": profiles,
@@ -772,8 +1186,18 @@ class Handler(BaseHTTPRequestHandler):
             "api_key_hint": current["api_key_hint"],
             "settings_file": str(settings_file()),
         }
+        if not self._record.get("admin"):
+            # 普通用户看不到全局配置，只能使用浏览器本地保存的自有 key。
+            result["profiles"] = []
+            result["active"] = ""
+            result["api_key_hint"] = ""
+            result["fallback"]["api_key_hint"] = ""
+            result["settings_file"] = ""
+        return result
 
     def _save_settings(self, payload):
+        if not self._record.get("admin"):
+            return self._send_json({"ok": False, "error": "只有管理员可以修改服务端配置"}, 403)
         current = self.manager.current()
         if current is not None and not current.done:
             return self._send_json(
@@ -880,7 +1304,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _delete_survey(self, payload):
         job = self.manager.current()
-        if job is not None and not job.done:
+        if (
+            job is not None
+            and not job.done
+            and job.user == self._record["name"]
+        ):
             return self._send_json(
                 {"ok": False, "error": "任务运行中，结束后再删除清单"}, 409
             )
@@ -896,6 +1324,8 @@ class Handler(BaseHTTPRequestHandler):
         job = self.manager.get(payload.get("job")) or self.manager.current()
         if job is None:
             return self._send_json({"ok": False, "error": "没有可停止的任务"}, 404)
+        if job.user != self._record["name"] and not self._record.get("admin"):
+            return self._send_json({"ok": False, "error": "任务不存在"}, 404)
         if job.done:
             return self._send_json({"ok": False, "error": "任务已经结束"}, 409)
         job.request_stop()
@@ -903,7 +1333,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _result(self, query):
         job = self.manager.get(query.get("job"))
-        if job is None:
+        if job is None or (
+            job.user != self._record["name"] and not self._record.get("admin")
+        ):
             return self._send_json({"ok": False, "error": "任务不存在"}, 404)
         if not job.done:
             return self._send_json({"ok": False, "error": "任务仍在运行"}, 202)
@@ -929,7 +1361,8 @@ class Handler(BaseHTTPRequestHandler):
         if name not in ARTIFACTS:
             return self._send_json({"ok": False, "error": "未知产物"}, 404)
         filename, content_type = ARTIFACTS[name]
-        path = workflow_paths(session) / filename
+        run_id = safe_run_id(query.get("run")) or None
+        path = workflow_paths(session, run_id) / filename
         if not path.exists():
             return self._send_json({"ok": False, "error": "产物不存在，请先运行"}, 404)
         return self._send_file(
@@ -949,7 +1382,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _stream(self, query):
         job = self.manager.get(query.get("job"))
-        if job is None:
+        if job is None or (
+            job.user != self._record["name"] and not self._record.get("admin")
+        ):
             return self._send_json({"ok": False, "error": "任务不存在"}, 404)
         try:
             index = int(query.get("from") or 0)
@@ -979,12 +1414,14 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
-    def _send_json(self, payload, status=200):
+    def _send_json(self, payload, status=200, headers=None):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for key, value in headers or []:
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -1002,24 +1439,29 @@ class Handler(BaseHTTPRequestHandler):
 
 class LitAgentServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Windows 的 SO_REUSEADDR 允许重复绑定同一端口，容易起两个实例；
+    # Linux 上保留该选项以便快速重启。
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, address):
         super().__init__(address, Handler)
         self.manager = JobManager()
 
 
-def serve(host="127.0.0.1", port=8000):
-    """启动本地服务；默认只监听回环地址。"""
+def serve(host=None, port=8000):
+    """启动 Web 服务；默认只监听回环地址，可用 LITAGENT_HOST / --host 覆盖。"""
     # 先读 .env，避免下面两个默认值覆盖用户在 .env 里的配置
     _load_dotenv()
     os.environ.setdefault("LITAGENT_WORKSPACE", str(PROJECT_ROOT / "workspace"))
     # 报告阶段输出长，读超时默认放宽到 300 秒（.env 里显式设置可覆盖）
     os.environ.setdefault("LLM_TIMEOUT", "300")
+    host = host or os.environ.get("LITAGENT_HOST", "127.0.0.1")
 
+    auth.bootstrap()
     server = LitAgentServer((host, port))
     print("LitAgent Web 已启动: http://{}:{}".format(host, port))
     print("工作区: {}".format(workspace_root()))
+    print("用户文件: {}".format(auth.users_file()))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

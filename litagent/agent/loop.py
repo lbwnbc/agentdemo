@@ -10,7 +10,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from litagent.types import AgentEvent, Event, ToolCall
+from litagent.types import AgentEvent, Event, ToolCall, ToolResult
 
 
 DEFAULT_MAX_TURNS = 8
@@ -37,6 +37,7 @@ def run_loop(
     on_event=None,
     compact_threshold=None,
     compactor=None,
+    max_tool_calls=None,
 ):
     """从当前消息开始跑循环；messages 会被就地追加。"""
     return _run(
@@ -51,6 +52,7 @@ def run_loop(
         resolve_pending=False,
         compact_threshold=compact_threshold,
         compactor=compactor,
+        max_tool_calls=max_tool_calls,
     )
 
 
@@ -65,6 +67,7 @@ def run_loop_continue(
     on_event=None,
     compact_threshold=None,
     compactor=None,
+    max_tool_calls=None,
 ):
     """续跑：先执行最后一条 assistant 消息里未完成的工具调用，再继续循环。"""
     return _run(
@@ -79,6 +82,7 @@ def run_loop_continue(
         resolve_pending=True,
         compact_threshold=compact_threshold,
         compactor=compactor,
+        max_tool_calls=max_tool_calls,
     )
 
 
@@ -103,9 +107,11 @@ def _run(
     resolve_pending,
     compact_threshold=None,
     compactor=None,
+    max_tool_calls=None,
 ):
     usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     steps = 0
+    tool_calls_total = 0
     content = ""
     stop_reason = "max_turns"
     last_prompt_tokens = 0
@@ -183,8 +189,44 @@ def _run(
             break
 
         calls = [ToolCall.from_raw(raw) for raw in response.tool_calls]
-        results = _execute_tool_calls(registry, calls, max_workers, on_event)
+        if max_tool_calls is not None:
+            remaining = max_tool_calls - tool_calls_total
+            if remaining <= 0:
+                messages.extend(
+                    ToolResult.error(
+                        call.id,
+                        "本条消息的工具调用预算已用尽（上限 {} 次）".format(
+                            max_tool_calls
+                        ),
+                    ).to_message()
+                    for call in calls
+                )
+                stop_reason = "tool_budget"
+                break
+            to_run = calls[:remaining]
+            skipped = calls[remaining:]
+        else:
+            to_run = calls
+            skipped = []
+
+        results = _execute_tool_calls(registry, to_run, max_workers, on_event)
+        if skipped:
+            # 超出预算的调用也要回填结果，保证 tool_calls 与 tool 消息一一对应。
+            results.extend(
+                ToolResult.error(
+                    call.id,
+                    "本条消息的工具调用预算已用尽（上限 {} 次）".format(max_tool_calls),
+                )
+                for call in skipped
+            )
+        tool_calls_total += len(calls)
         messages.extend(result.to_message() for result in results)
+
+        if skipped or (
+            max_tool_calls is not None and tool_calls_total >= max_tool_calls
+        ):
+            stop_reason = "tool_budget"
+            break
 
         if any(result.terminate for result in results):
             stop_reason = "terminated"

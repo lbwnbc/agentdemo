@@ -940,6 +940,48 @@
     .phase .state { max-width: 150px; }
     .chatbar { height: 48px; padding: 0 14px; }
   }
+  /* ---------- 登录 / 用户 / 自由会话 ---------- */
+  .user-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--rule); background: var(--bg2);
+    color: var(--ink); font-size: 12px; font-family: var(--mono);
+  }
+  .quota { color: var(--muted); font-size: 12px; font-family: var(--mono); margin-left: 8px; }
+  .login-card { width: min(380px, 92vw); }
+  .login-card h3 { margin: 0 0 14px; font-size: 16px; }
+  .login-card label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 12.5px; }
+  .login-card input {
+    width: 100%; margin-top: 5px; padding: 9px 11px; border-radius: 9px;
+    border: 1px solid var(--rule); background: var(--bg3); color: var(--ink);
+    font-family: var(--mono); font-size: 13px;
+  }
+  .login-card .login-hint { min-height: 18px; color: var(--err); font-size: 12px; margin: 4px 0 10px; }
+  .login-card button {
+    width: 100%; padding: 10px; border-radius: 9px; border: 1px solid var(--accent);
+    background: var(--accent-dim); color: var(--accent); font-weight: 600; cursor: pointer;
+  }
+  .chatview { flex: 1; min-height: 320px; overflow: auto; padding: 18px 8px 8px; }
+  .chat-messages { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .chat-msg { max-width: 86%; padding: 11px 14px; border-radius: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+  .chat-msg.user { align-self: flex-end; background: var(--accent-dim); border: 1px solid rgba(79,224,200,.25); }
+  .chat-msg.assistant { align-self: flex-start; background: var(--bg2); border: 1px solid var(--rule); }
+  .chat-msg.tool { align-self: flex-start; color: var(--muted); font-size: 12px; font-family: var(--mono); padding: 4px 8px; }
+  .chat-msg.error { align-self: center; color: var(--err); border: 1px solid rgba(248,113,113,.35); background: var(--bg2); }
+  .run-card {
+    align-self: stretch; border: 1px solid var(--rule); background: var(--bg2);
+    border-radius: 12px; padding: 12px 14px; font-size: 13px;
+  }
+  .run-card b { color: var(--accent); }
+  .run-card .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); margin-top: 4px; }
+  .local-key { border-top: 1px solid var(--rule); margin-top: 12px; padding-top: 12px; }
+  .local-key label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 12.5px; }
+  .local-key input {
+    width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--rule); background: var(--bg3); color: var(--ink);
+    font-family: var(--mono); font-size: 12.5px;
+  }
+  .local-key .row { display: flex; gap: 8px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -987,9 +1029,16 @@
         <span>选择会话后会加载已有产物；填写主题即可开始新的调研。</span>
       </div>
       <div class="chatbar-right">
+        <span class="user-chip" id="user-chip" hidden></span>
+        <span class="quota" id="quota-hint"></span>
         <a class="ghost-btn" id="download" href="#" hidden>下载 .md</a>
+        <button class="ghost-btn" id="logout-btn" type="button" hidden>退出</button>
       </div>
     </header>
+
+    <section class="chatview" id="chat-view" hidden>
+      <div class="chat-messages" id="chat-messages"></div>
+    </section>
 
     <section class="stagebox">
       <div class="stage-top">
@@ -1033,6 +1082,7 @@
           <select id="mode" title="调研模式">
             <option value="deep">深度调研 · deep</option>
             <option value="survey">仅搜集 · survey</option>
+            <option value="chat">自由会话 · chat</option>
           </select>
           <select id="level" title="档位">
             <option value="low">low</option>
@@ -1062,9 +1112,39 @@
     </footer>
   </main>
 
+  <div class="modal" id="login-modal" hidden>
+    <div class="modal-card login-card">
+      <h3>登录 LitAgent</h3>
+      <label>用户名
+        <input type="text" id="login-user" autocomplete="username" spellcheck="false">
+      </label>
+      <label>访问令牌
+        <input type="password" id="login-token" autocomplete="current-password" spellcheck="false">
+      </label>
+      <div class="login-hint" id="login-hint"></div>
+      <button type="button" id="login-btn">登录</button>
+    </div>
+  </div>
+
   <div class="modal" id="settings-modal" hidden>
     <div class="modal-card">
       <header><b>模型配置</b><button class="icon-btn" id="settings-close" type="button" title="关闭">✕</button></header>
+      <div class="local-key">
+        <label>我的 API Key（只保存在本浏览器，不写入服务器）
+          <input type="password" id="local-key" spellcheck="false" placeholder="sk-...">
+        </label>
+        <label>Base URL（可选）
+          <input type="text" id="local-base" spellcheck="false" placeholder="留空则使用服务器默认">
+        </label>
+        <label>模型（可选）
+          <input type="text" id="local-model" spellcheck="false" placeholder="留空则使用服务器默认">
+        </label>
+        <div class="row">
+          <button class="chip-btn" id="local-save" type="button">保存我的 Key</button>
+          <button class="chip-btn" id="local-clear" type="button">清除</button>
+          <span class="field-hint" id="local-hint"></span>
+        </div>
+      </div>
       <div class="profile-list" id="profile-list"></div>
       <div class="profile-form" id="profile-form" hidden>
         <label>名称
@@ -1105,21 +1185,23 @@
   };
   var MODE_PHASES = {
     deep: ["plan", "collect", "outline", "report"],
-    survey: ["plan", "collect"]
+    survey: ["plan", "collect"],
+    chat: []
   };
   var PHASE_LABEL = { plan: "规划", collect: "检索", outline: "大纲", report: "成稿" };
   var STATUS_LABEL = {
     start: "进行中", done: "完成", skipped: "复用产物", retry: "重试",
     degraded: "降级通过", failed: "失败", pending: "等待", stopped: "已停止"
   };
-  var MODE_LABEL = { deep: "深度调研", survey: "仅搜集" };
+  var MODE_LABEL = { deep: "深度调研", survey: "仅搜集", chat: "自由会话" };
   var PRESETS = {
     "survey/low": "10–15 篇候选，单轮检索",
     "survey/mid": "15–100 篇候选，多检索式 + 分页",
     "survey/high": "100–500 篇候选，逐级放宽 + 分页",
     "deep/low": "10–15 篇候选，精读 8 篇",
     "deep/mid": "15–30 篇候选，精读 12 篇",
-    "deep/high": "30–50 篇候选，精读 20 篇"
+    "deep/high": "30–50 篇候选，精读 20 篇",
+    "chat/low": "单条消息最多 6 轮模型调用、8 次工具调用"
   };
   var DL_MAP = { report: "report", outline: "outline", evidence: "evidence", plan: "plan" };
 
@@ -1177,13 +1259,273 @@
     return Number(n).toLocaleString("en-US");
   }
   function api(path, options) {
+    options = options || {};
+    var method = (options.method || "GET").toUpperCase();
+    if (method === "POST") {
+      options.headers = Object.assign({}, options.headers || {}, { "X-LitAgent": "1" });
+    }
+    options.credentials = "same-origin";
     return fetch(path, options).then(function (res) {
+      if (res.status === 401 && path.indexOf("/api/login") !== 0) {
+        showLogin();
+        return { ok: false, error: "未登录" };
+      }
       return res.json().catch(function () { return { ok: false, error: "响应不是 JSON" }; });
     });
   }
   function setHint(text, isError) {
     hint.textContent = text || "";
     hint.className = "hint" + (isError ? " err" : "");
+  }
+
+  /* ---------- 登录与用户 ---------- */
+  function showLogin() {
+    el("login-modal").hidden = false;
+    setTimeout(function () { el("login-user").focus(); }, 30);
+  }
+  function hideLogin() { el("login-modal").hidden = true; }
+
+  function applyMe(res) {
+    var user = res.user || {};
+    var q = res.quota || {};
+    el("user-chip").hidden = false;
+    el("logout-btn").hidden = false;
+    el("user-chip").textContent = (user.name || "") + (user.admin ? " · 管理员" : "");
+    el("quota-hint").textContent =
+      "任务 " + (q.task_remaining != null ? q.task_remaining : "—") + "/" +
+      (q.task_limit != null ? q.task_limit : "—") +
+      " · 对话 " + (q.chat_remaining != null ? q.chat_remaining : "—") + "/" +
+      (q.chat_limit != null ? q.chat_limit : "—");
+  }
+
+  function checkAuth() {
+    return api("/api/me").then(function (res) {
+      if (!res.ok) {
+        showLogin();
+        return false;
+      }
+      hideLogin();
+      applyMe(res);
+      return true;
+    });
+  }
+
+  function doLogin() {
+    var username = (el("login-user").value || "").trim();
+    var token = (el("login-token").value || "").trim();
+    if (!username || !token) {
+      el("login-hint").textContent = "请填写用户名和访问令牌";
+      return;
+    }
+    el("login-hint").textContent = "";
+    fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ username: username, token: token })
+    }).then(function (res) { return res.json(); }).then(function (res) {
+      if (!res.ok) {
+        el("login-hint").textContent = res.error || "登录失败";
+        return;
+      }
+      hideLogin();
+      location.reload();
+    }).catch(function (err) {
+      el("login-hint").textContent = "无法连接服务：" + err.message;
+    });
+  }
+
+  function logout() {
+    api("/api/logout", { method: "POST", body: "{}" }).then(function () {
+      location.reload();
+    });
+  }
+
+  function refreshMe() {
+    api("/api/me").then(function (res) {
+      if (res.ok) applyMe(res);
+    });
+  }
+
+  /* ---------- 自有 API Key（仅浏览器本地） ---------- */
+  function localLLM() {
+    try {
+      return JSON.parse(localStorage.getItem("litagent-llm") || "{}") || {};
+    } catch (err) {
+      return {};
+    }
+  }
+  function llmHeaders() {
+    var cfg = localLLM();
+    var headers = {};
+    if (cfg.api_key) headers["X-LLM-Key"] = cfg.api_key;
+    if (cfg.base_url) headers["X-LLM-Base"] = cfg.base_url;
+    if (cfg.model) headers["X-LLM-Model"] = cfg.model;
+    return headers;
+  }
+  function loadLocalKey() {
+    var cfg = localLLM();
+    el("local-key").value = cfg.api_key || "";
+    el("local-base").value = cfg.base_url || "";
+    el("local-model").value = cfg.model || "";
+  }
+  function saveLocalKey() {
+    var cfg = {
+      api_key: (el("local-key").value || "").trim(),
+      base_url: (el("local-base").value || "").trim(),
+      model: (el("local-model").value || "").trim()
+    };
+    try { localStorage.setItem("litagent-llm", JSON.stringify(cfg)); } catch (err) {}
+    el("local-hint").textContent = cfg.api_key ? "已保存到本浏览器" : "已清除 Key";
+  }
+  function clearLocalKey() {
+    try { localStorage.removeItem("litagent-llm"); } catch (err) {}
+    loadLocalKey();
+    el("local-hint").textContent = "已清除";
+  }
+
+  /* ---------- 自由会话 ---------- */
+  function appendChatBubble(role, text) {
+    var box = el("chat-messages");
+    var div = document.createElement("div");
+    div.className = "chat-msg " + role;
+    div.textContent = text || "";
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+    return div;
+  }
+
+  function appendToolLine(text) {
+    var box = el("chat-messages");
+    var div = document.createElement("div");
+    div.className = "chat-msg tool";
+    div.textContent = text;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderRunCard(run) {
+    var box = el("chat-messages");
+    var div = document.createElement("div");
+    div.className = "run-card";
+    var title = (MODE_LABEL[run.mode] || run.mode) + " · " + (run.level || "");
+    var link = "";
+    if (run.run_id) {
+      link = ' · <a href="/api/file?session=' + encodeURIComponent(state.session) +
+        "&name=report&run=" + encodeURIComponent(run.run_id) + '">下载报告</a>';
+    }
+    div.innerHTML = "<b>" + esc(title) + "</b> " + esc(run.status || "") +
+      '<div class="meta">' + esc(run.topic || "") + " · 候选 " +
+      (run.candidates || 0) + " · 证据 " + (run.evidence || 0) + " · tokens " +
+      fmt(run.tokens || 0) + link + "</div>";
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function loadTimeline() {
+    var box = el("chat-messages");
+    box.innerHTML = "";
+    api("/api/timeline?session=" + encodeURIComponent(state.session)).then(function (res) {
+      if (!res.ok) return;
+      (res.messages || []).forEach(function (item) {
+        appendChatBubble(item.role === "user" ? "user" : "assistant", item.content);
+      });
+      (res.runs || []).forEach(renderRunCard);
+    });
+  }
+
+  function syncModeView() {
+    var chat = modeSelect.value === "chat";
+    el("chat-view").hidden = !chat;
+    var stage = document.querySelector(".stagebox");
+    if (stage) stage.hidden = chat;
+    if (chat) loadTimeline();
+  }
+
+  function handleChatEvent(ev, bubble) {
+    if (!ev) return;
+    if (ev.kind === "message") {
+      if (ev.content) {
+        bubble.textContent += (bubble.textContent ? "\n" : "") + ev.content;
+      }
+      if ((ev.tool_calls || []).length) {
+        appendToolLine("准备调用：" + ev.tool_calls.join("、"));
+      }
+    } else if (ev.kind === "tool_start") {
+      appendToolLine("调用 " + ev.tool + " " + (ev.arguments || ""));
+    } else if (ev.kind === "tool_end") {
+      appendToolLine((ev.error ? "失败 " : "完成 ") + ev.tool);
+    } else if (ev.kind === "error") {
+      appendChatBubble("error", ev.message || "出错了");
+    } else if (ev.kind === "done") {
+      var labels = {
+        completed: "完成", tool_budget: "工具调用已达上限，可回复「继续」",
+        max_turns: "轮次已达上限，可回复「继续」", token_budget: "token 预算已达上限",
+        interrupted: "已停止"
+      };
+      setHint(labels[ev.stop_reason] || "完成");
+      refreshMe();
+    }
+    var box = el("chat-messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function sendChat(text) {
+    if (state.running) return;
+    if (!text) {
+      setHint("请先输入消息", true);
+      topicInput.focus();
+      return;
+    }
+    state.session = (state.session || "default").replace(/[^A-Za-z0-9_.-]/g, "") || "default";
+    state.mode = "chat";
+    state.running = true;
+    setRunning(true);
+    topicInput.value = "";
+    appendChatBubble("user", text);
+    var bubble = appendChatBubble("assistant", "");
+    var headers = Object.assign({ "Content-Type": "application/json" }, llmHeaders());
+
+    fetch("/api/chat", {
+      method: "POST",
+      headers: headers,
+      credentials: "same-origin",
+      body: JSON.stringify({ session: state.session, message: text })
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.json().then(function (data) {
+          throw new Error(data.error || "请求失败");
+        });
+      }
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder();
+      var pending = "";
+
+      function pump() {
+        return reader.read().then(function (chunk) {
+          if (chunk.done) return;
+          pending += decoder.decode(chunk.value, { stream: true });
+          var parts = pending.split("\n\n");
+          pending = parts.pop();
+          parts.forEach(function (part) {
+            part.split("\n").forEach(function (line) {
+              if (line.indexOf("data: ") !== 0) return;
+              try {
+                handleChatEvent(JSON.parse(line.slice(6)), bubble);
+              } catch (err) {}
+            });
+          });
+          return pump();
+        });
+      }
+      return pump();
+    }).catch(function (err) {
+      appendChatBubble("error", err.message);
+    }).then(function () {
+      state.running = false;
+      setRunning(false);
+      refreshMe();
+    });
   }
 
   /* ---------- 阶段卡片（按 mode 渲染不同阶段集合） ---------- */
@@ -2033,9 +2375,18 @@
 
   /* ---------- 事件流 ---------- */
   function handleEvent(payload) {
+    if (payload.kind === "queued") {
+      setHint("排队中：前面还有 " + Math.max(0, (payload.position || 1) - 1) + " 个任务");
+      return;
+    }
+    if (payload.kind === "started") {
+      setHint("开始执行…");
+      return;
+    }
     if (payload.kind === "phase") {
       setPhase(payload.phase, payload.status, payload.info);
-      if (payload.status === "done" || payload.status === "skipped") {
+      if (payload.status === "done" || payload.status === "skipped" ||
+          payload.status === "degraded") {
         state.phaseUsage[payload.phase] = {
           steps: (payload.info || {}).steps || 0,
           tokens: ((payload.info || {}).usage || {}).total_tokens || 0
@@ -2251,6 +2602,10 @@
     session = session.replace(/[^A-Za-z0-9_.-]/g, "") || "default";
     state.session = session;
     state.mode = modeSelect.value || "deep";
+    if (state.mode === "chat") {
+      sendChat(topic);
+      return;
+    }
     var surveyIds = state.mode === "deep" ? state.pickedSurveys.slice() : [];
     state.lastTopic = topic;
 
@@ -2261,7 +2616,7 @@
 
     api("/api/run", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: Object.assign({ "Content-Type": "application/json" }, llmHeaders()),
       body: JSON.stringify({
         topic: topic, session: session, resume: resumeInput.checked,
         mode: state.mode, level: levelSelect.value || "low",
@@ -2427,7 +2782,11 @@
     state.sessionTitle = info.title || name;
     state.sessionTemporary = !!info.temporary;
     markActiveSession(name);
-    loadArtifacts(name);
+    if (modeSelect.value === "chat") {
+      loadTimeline();
+    } else {
+      loadArtifacts(name);
+    }
     discardTempSession(previous, previousTemp).then(function () {
       refreshSessions();
     });
@@ -2456,6 +2815,16 @@
   function updatePresetHint() {
     var mode = modeSelect.value || "deep";
     var level = levelSelect.value || "low";
+    if (mode === "chat") {
+      presetHint.textContent = "自由会话：" + (PRESETS["chat/low"] || "");
+      el("survey-field").style.display = "none";
+      el("survey-toggle").style.display = "none";
+      el("level").style.display = "none";
+      el("resume").parentElement.style.display = "none";
+      return;
+    }
+    el("level").style.display = "";
+    el("resume").parentElement.style.display = "";
     presetHint.textContent = (MODE_LABEL[mode] || mode) + " · " + level + "：" +
       (PRESETS[mode + "/" + level] || "");
     el("survey-field").style.display = mode === "deep" ? "" : "none";
@@ -2610,6 +2979,7 @@
   function openSettings() {
     el("settings-modal").hidden = false;
     el("profile-form").hidden = true;
+    loadLocalKey();
     loadSettingsIntoModal();
   }
 
@@ -2678,6 +3048,13 @@
     });
     el("settings-btn").addEventListener("click", openSettings);
     el("settings-close").addEventListener("click", closeSettings);
+    el("login-btn").addEventListener("click", doLogin);
+    el("login-token").addEventListener("keydown", function (event) {
+      if (event.key === "Enter") doLogin();
+    });
+    el("logout-btn").addEventListener("click", logout);
+    el("local-save").addEventListener("click", saveLocalKey);
+    el("local-clear").addEventListener("click", clearLocalKey);
     el("settings-modal").addEventListener("click", function (event) {
       if (event.target === this) closeSettings();
     });
@@ -2753,12 +3130,16 @@
     renderExamples();
     renderIdle();
     updatePresetHint();
+    syncModeView();
     autoGrowTopic();
     modeSelect.addEventListener("change", function () {
       state.mode = modeSelect.value;
       updatePresetHint();
-      renderSurveyPicker();
-      buildPhases(state.mode);
+      syncModeView();
+      if (state.mode !== "chat") {
+        renderSurveyPicker();
+        buildPhases(state.mode);
+      }
     });
     levelSelect.addEventListener("change", updatePresetHint);
     surveyPicker.addEventListener("change", function (event) {
@@ -2808,6 +3189,12 @@
       if (!state.running) startRun();
     });
 
+    checkAuth().then(function (authenticated) {
+      if (!authenticated) return;
+      bootStatus();
+    });
+
+    function bootStatus() {
     api("/api/status").then(function (status) {
       if (!status.ok) {
         el("model-text").textContent = "服务异常";
@@ -2865,6 +3252,7 @@
     }).catch(function () {
       el("model-text").textContent = "无法连接服务";
     });
+    }
   }
 
   init();

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from litagent.agent import run_loop
+from litagent.context import current_run
 from litagent.naming import apply_report_title
 from litagent.prompt import load_workflow_prompt
 from litagent.run_spec import RunSpec, resolve
@@ -88,7 +89,12 @@ class WorkflowResult:
 
 
 def workflow_dir():
-    path = session_dir() / "workflow"
+    """有 run 上下文时写入 <session>/runs/<run_id>/workflow，否则沿用旧目录。"""
+    run_id = current_run()
+    if run_id:
+        path = session_dir() / "runs" / run_id / "workflow"
+    else:
+        path = session_dir() / "workflow"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
