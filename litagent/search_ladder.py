@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 from litagent.tools.arxiv import search_arxiv
 from litagent.venues import classify_paper
@@ -234,13 +235,20 @@ def run_ladder(
     should_stop=None,
     keep=None,
     now=None,
+    on_progress=None,
 ):
     """逐级检索直到达到上限或走完 L3，返回 (papers, provenance)。
 
     keep 为论文级过滤器（如时间范围），被过滤的计入 filtered；
     should_stop 为真时立即停止，已检索到的论文照常返回并标记 stopped。
+    on_progress 接收 {"event": ...} 形式的细粒度进度（哪条检索式、第几页）。
     """
     search = search or search_arxiv
+
+    def emit(**payload):
+        if on_progress is not None:
+            on_progress(payload)
+
     pool = PaperPool()
     provenance = {
         "status": "done",
@@ -254,18 +262,37 @@ def run_ladder(
         "stopped": False,
     }
 
-    for level, level_queries_ in level_queries(queries):
+    levels = list(level_queries(queries))
+    total_queries = sum(len(items) for _, items in levels)
+    done_queries = 0
+
+    for level, level_queries_ in levels:
         if not level_queries_:
             continue
+        level_total = len(level_queries_)
+        emit(event="level", level=level, level_total=level_total, total=total_queries)
         stats = {"level": level, "queries": 0, "requests": 0, "added": 0}
-        for query in level_queries_:
+        for level_index, query in enumerate(level_queries_, 1):
             if len(pool) >= target_max:
                 break
             if should_stop is not None and should_stop():
                 provenance["stopped"] = True
                 break
+            done_queries += 1
             stats["queries"] += 1
+            query_added = 0
+            filtered_before = provenance["filtered"]
+            query_started = time.monotonic()
             provenance["queries"].append({"level": level, "query": query})
+            emit(
+                event="query_start",
+                level=level,
+                level_index=level_index,
+                level_total=level_total,
+                query=query,
+                index=done_queries,
+                total=total_queries,
+            )
             start = 0
             pages = 0
             while pages < MAX_PAGES_PER_LEVEL and len(pool) < target_max:
@@ -273,17 +300,41 @@ def run_ladder(
                     provenance["stopped"] = True
                     break
                 wanted = min(PAGE_SIZE, target_max - len(pool))
+                emit(
+                    event="request",
+                    level=level,
+                    level_index=level_index,
+                    level_total=level_total,
+                    query=query,
+                    index=done_queries,
+                    total=total_queries,
+                    page=pages + 1,
+                    start=start,
+                    wanted=wanted,
+                )
                 result = search(query, max_results=wanted, start=start)
                 stats["requests"] += 1
                 pages += 1
                 if result.get("status") != "ok":
+                    error_text = result.get("error", "检索失败")
                     provenance["errors"].append(
                         {
                             "level": level,
                             "query": query,
-                            "error": result.get("error", "检索失败"),
+                            "error": error_text,
                             "retryable": bool(result.get("retryable", True)),
                         }
+                    )
+                    emit(
+                        event="error",
+                        level=level,
+                        level_index=level_index,
+                        level_total=level_total,
+                        query=query,
+                        index=done_queries,
+                        total=total_queries,
+                        error=error_text,
+                        duration=round(time.monotonic() - query_started, 1),
                     )
                     break
                 entries = result.get("results") or []
@@ -295,10 +346,24 @@ def run_ladder(
                         continue
                     accepted.append(entry)
                 added = pool.add(accepted, level, "{}:{}".format(level, query))
+                query_added += added
                 stats["added"] += added
                 start += len(entries)
                 if not entries or start >= int(result.get("total") or 0):
                     break
+            emit(
+                event="query_done",
+                level=level,
+                level_index=level_index,
+                level_total=level_total,
+                query=query,
+                index=done_queries,
+                total=total_queries,
+                added=query_added,
+                count=len(pool),
+                filtered=provenance["filtered"] - filtered_before,
+                duration=round(time.monotonic() - query_started, 1),
+            )
         provenance["levels"].append(stats)
         if provenance["stopped"]:
             break

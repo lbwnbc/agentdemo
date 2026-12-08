@@ -493,6 +493,42 @@
 
   /* ---------- 双栏外壳 ---------- */
   .shell { display: flex; height: 100vh; width: 100%; }
+  .drawer {
+    position: relative; flex: 0 0 auto;
+    width: 440px; min-width: 300px; max-width: 72vw;
+    height: 100vh; display: flex; flex-direction: column;
+    background: var(--bg2); border-left: 1px solid var(--rule);
+    z-index: 12;
+  }
+  .drawer[hidden] { display: none; }
+  .drawer-resize {
+    position: absolute; left: -4px; top: 0; bottom: 0; width: 9px;
+    cursor: col-resize; z-index: 2;
+  }
+  .drawer-resize::after {
+    content: ""; position: absolute; left: 4px; top: 0; bottom: 0;
+    width: 2px; background: transparent; transition: background .12s ease;
+  }
+  .drawer-resize:hover::after, .drawer.resizing .drawer-resize::after { background: var(--accent); }
+  body.drawer-dragging { cursor: col-resize; user-select: none; }
+  .drawer-head {
+    flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 12px 14px; border-bottom: 1px solid var(--rule);
+  }
+  .drawer-title { font-size: 13px; font-weight: 650; }
+  .drawer-sub { font-size: 11px; color: var(--muted); }
+  .drawer-close {
+    margin-left: auto; width: 26px; height: 26px; border-radius: 7px;
+    border: 1px solid var(--rule); background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1;
+  }
+  .drawer-close:hover { color: var(--ink); background: var(--bg3); }
+  .drawer-body { flex: 1; overflow: auto; padding: 14px; }
+  .drawer-body .survey-head { margin-top: 0; }
+  .link-btn {
+    border: 0; background: transparent; color: var(--accent);
+    cursor: pointer; padding: 0; font: inherit; text-decoration: underline;
+  }
   .sidenav {
     width: 268px; flex: 0 0 268px;
     display: flex; flex-direction: column; gap: 8px;
@@ -550,6 +586,14 @@
     font-size: 10.5px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .session-item .s-del {
+    margin-left: auto; flex: none; width: 18px; height: 18px;
+    line-height: 17px; text-align: center; border-radius: 6px;
+    color: var(--muted); font-size: 13px;
+    opacity: 0; transition: opacity .12s, color .12s, background .12s;
+  }
+  .session-item:hover .s-del { opacity: 1; }
+  .session-item .s-del:hover { background: rgba(255, 90, 90, .16); color: #ff6b6b; }
   .nav-survey {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 7px 9px; border: 1px solid var(--rule); border-radius: 8px;
@@ -582,6 +626,7 @@
   .chatbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 
   .stagebox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .stagebox[hidden] { display: none; }
   .stage-top {
     flex: none; width: 100%; max-width: 1180px; margin: 0 auto;
     padding: 14px 20px 0;
@@ -736,56 +781,6 @@
   .modal-card footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
   .modal-card footer .new-btn { width: auto; padding: 7px 16px; font-size: 13px; }
 
-  /* 左下角模型切换 */
-  .model-switch { position: relative; width: 100%; }
-  .model-switch-btn {
-    width: 100%; display: flex; align-items: center; gap: 7px;
-    padding: 7px 9px; border: 1px solid var(--rule); border-radius: 9px;
-    background: var(--panel); color: var(--ink);
-    font-family: var(--sans); font-size: 11.5px; text-align: left; cursor: pointer;
-  }
-  .model-switch-btn:hover { border-color: var(--accent); }
-  .model-switch-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
-  .model-switch-btn .ms-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .model-switch-btn .ms-caret { color: var(--muted); font-size: 9px; }
-  .model-menu {
-    position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 30;
-    max-height: 240px; overflow: auto; padding: 5px;
-    background: var(--panel); border: 1px solid var(--rule); border-radius: 10px;
-    box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .6);
-  }
-  .model-menu[hidden] { display: none; }
-  .model-item {
-    width: 100%; display: flex; flex-direction: column; gap: 2px;
-    padding: 7px 8px; border: 0; border-radius: 7px;
-    background: transparent; color: var(--ink); text-align: left;
-    font-family: var(--sans); cursor: pointer;
-  }
-  .model-item:hover { background: var(--bg3); }
-  .model-item.active { background: var(--accent-dim); }
-  .model-item .mi-name { font-size: 12px; font-weight: 600; }
-  .model-item .mi-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .model-item.manage { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--rule); color: var(--accent); font-size: 11.5px; }
-  .model-empty { padding: 8px; font-size: 11px; line-height: 1.5; color: var(--muted); }
-
-  /* 配置列表 */
-  .profile-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
-  .profile-row { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid var(--rule); border-radius: 9px; }
-  .profile-row.active { border-color: var(--accent); background: var(--accent-dim); }
-  .profile-row.fallback { opacity: .85; }
-  .profile-main {
-    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
-    border: 0; background: transparent; color: var(--ink); text-align: left;
-    font-family: var(--sans); cursor: pointer;
-  }
-  .profile-main .pf-name { font-size: 12.5px; font-weight: 600; }
-  .profile-main .pf-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .profile-row .badge { flex: none; }
-  .profile-row .ghost-btn { flex: none; padding: 4px 8px; border-radius: 7px; font-size: 10.5px; }
-  .profile-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--rule); border-radius: 10px; }
-  .profile-form[hidden] { display: none; }
-  .modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .modal-actions .field-hint { flex: 1; min-width: 120px; margin: 0; font-size: 10.5px; }
   .ghost-btn.danger { color: var(--err); border-color: rgba(240, 113, 120, .4); }
   .ghost-btn.danger.armed {
     background: rgba(240, 113, 120, .12); border-color: var(--err); color: var(--err);
@@ -939,6 +934,12 @@
     .session-item { min-width: 168px; }
     .phase .state { max-width: 150px; }
     .chatbar { height: 48px; padding: 0 14px; }
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; height: 100vh;
+      width: 88vw; max-width: 88vw;
+      box-shadow: -18px 0 40px rgba(0, 0, 0, .32);
+    }
+    .drawer-resize { display: none; }
   }
   /* ---------- 登录 / 用户 / 自由会话 ---------- */
   .user-chip {
@@ -947,7 +948,6 @@
     border: 1px solid var(--rule); background: var(--bg2);
     color: var(--ink); font-size: 12px; font-family: var(--mono);
   }
-  .quota { color: var(--muted); font-size: 12px; font-family: var(--mono); margin-left: 8px; }
   .login-card { width: min(380px, 92vw); }
   .login-card h3 { margin: 0 0 14px; font-size: 16px; }
   .login-card label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 12.5px; }
@@ -961,13 +961,101 @@
     width: 100%; padding: 10px; border-radius: 9px; border: 1px solid var(--accent);
     background: var(--accent-dim); color: var(--accent); font-weight: 600; cursor: pointer;
   }
+  .login-card .login-alt {
+    margin-top: 8px; background: transparent; border-color: var(--rule);
+    color: var(--muted); font-weight: 500;
+  }
   .chatview { flex: 1; min-height: 320px; overflow: auto; padding: 18px 8px 8px; }
   .chat-messages { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .chat-track {
+    align-self: flex-start; max-width: 86%; width: 100%;
+    border: 1px solid var(--rule); border-radius: 12px; background: var(--bg2);
+    padding: 9px 12px; display: flex; flex-direction: column; gap: 6px;
+    font-size: 12px;
+  }
+  .chat-track.live { border-color: rgba(79,224,200,.45); }
+  .chat-track .ct-head { display: flex; align-items: center; gap: 8px; }
+  .chat-track .ct-title { font-weight: 650; font-size: 12.5px; }
+  .chat-track .ct-badge {
+    margin-left: auto; font-size: 10.5px; padding: 1px 8px; border-radius: 999px;
+    border: 1px solid var(--rule); color: var(--muted); white-space: nowrap;
+  }
+  .chat-track.live .ct-badge {
+    color: var(--accent); border-color: rgba(79,224,200,.4); background: var(--accent-dim);
+  }
+  .chat-track.failed .ct-badge { color: var(--err); border-color: rgba(248,113,113,.45); }
+  .chat-track .ct-sub { font-size: 11px; color: var(--muted); word-break: break-word; }
+  .chat-track .ct-note {
+    font-size: 10.5px; color: var(--muted); font-family: var(--mono);
+    display: none; word-break: break-word;
+  }
+  .chat-track .ct-note.on { display: block; }
+  .chat-track .ct-phases { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat-track .ct-phase {
+    font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+    border: 1px solid var(--rule); color: var(--muted);
+  }
+  .chat-track .ct-phase[data-status="start"] { color: var(--accent); border-color: rgba(79,224,200,.45); }
+  .chat-track .ct-phase[data-status="done"],
+  .chat-track .ct-phase[data-status="skipped"] { color: var(--ink); background: var(--bg3); }
+  .chat-track .ct-phase[data-status="degraded"] { color: #d99a2b; border-color: rgba(217,154,43,.45); }
+  .chat-track .ct-phase[data-status="failed"] { color: var(--err); border-color: rgba(248,113,113,.4); }
+  .chat-track .ct-lines { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  .chat-track .ct-line:last-child { color: var(--ink); }
+  .chat-track .ct-line.ct-current { color: var(--accent); }
+  .chat-track:not(.live) { opacity: .85; }
   .chat-msg { max-width: 86%; padding: 11px 14px; border-radius: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
   .chat-msg.user { align-self: flex-end; background: var(--accent-dim); border: 1px solid rgba(79,224,200,.25); }
   .chat-msg.assistant { align-self: flex-start; background: var(--bg2); border: 1px solid var(--rule); }
   .chat-msg.tool { align-self: flex-start; color: var(--muted); font-size: 12px; font-family: var(--mono); padding: 4px 8px; }
   .chat-msg.error { align-self: center; color: var(--err); border: 1px solid rgba(248,113,113,.35); background: var(--bg2); }
+  .chat-suggest {
+    align-self: flex-start; max-width: 86%; padding: 12px 14px; border-radius: 12px;
+    background: var(--bg3); border: 1px solid rgba(79,224,200,.35);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .chat-suggest .cs-title { font-size: 12.5px; font-weight: 650; color: var(--accent); }
+  .chat-suggest .cs-topic { font-size: 12.5px; line-height: 1.5; word-break: break-word; }
+  .chat-suggest .cs-reason { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .chat-suggest .cs-range {
+    font-size: 11px; color: var(--muted); line-height: 1.5;
+    padding: 3px 8px; border-radius: 8px;
+    background: var(--bg3); border: 1px solid var(--rule);
+  }
+  .chat-suggest .cs-range b { color: var(--ink); font-weight: 600; }
+  .chat-suggest .cs-level {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .chat-suggest .cs-level-select {
+    font-size: 11.5px; padding: 2px 6px; border-radius: 7px;
+    border: 1px solid var(--rule); background: var(--bg3); color: var(--ink);
+    cursor: pointer;
+  }
+  .chat-suggest .cs-surveys {
+    display: flex; flex-direction: column; gap: 3px;
+    padding: 6px 8px; border-radius: 8px;
+    background: var(--bg3); border: 1px solid var(--rule);
+  }
+  .chat-suggest .cs-surveys-head { font-size: 11px; color: var(--muted); }
+  .chat-suggest .cs-survey-item {
+    display: flex; align-items: flex-start; gap: 6px;
+    font-size: 11px; line-height: 1.45; color: var(--muted); cursor: pointer;
+  }
+  .chat-suggest .cs-survey-item input { margin: 2px 0 0; accent-color: #4fe0c8; flex: none; }
+  .chat-suggest .cs-survey-item b { color: var(--ink); font-weight: 550; }
+  .chat-suggest .cs-survey-item .meta { font-family: var(--mono); font-size: 10px; display: block; }
+  .chat-suggest .cs-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .chat-suggest button {
+    font-family: var(--sans); font-size: 11.5px; padding: 5px 10px;
+    border-radius: 8px; border: 1px solid var(--rule); background: transparent;
+    color: var(--muted); cursor: pointer;
+  }
+  .chat-suggest button:hover { color: var(--ink); border-color: var(--accent); }
+  .chat-suggest .cs-primary { color: var(--accent); border-color: rgba(79,224,200,.4); background: var(--accent-dim); }
+  .chat-suggest.launched { opacity: .6; }
+  /* 模式与任务参数不再暴露给用户，统一由聊天建议卡片触发 */
+  #mode, #level, #survey-toggle, .mini-switch, #survey-field { display: none !important; }
   .run-card {
     align-self: stretch; border: 1px solid var(--rule); background: var(--bg2);
     border-radius: 12px; padding: 12px 14px; font-size: 13px;
@@ -1010,16 +1098,8 @@
     </button>
 
     <div class="nav-foot">
-      <label class="session-field" for="model-display">当前模型</label>
-      <input type="text" id="model-display" value="" readonly tabindex="-1" spellcheck="false">
-      <div class="model-switch">
-        <button class="model-switch-btn" id="model-switch" type="button" title="切换模型配置">
-          <span class="dot"></span>
-          <span class="ms-text" id="model-text">读取配置…</span>
-          <span class="ms-caret">▴</span>
-        </button>
-        <div class="model-menu" id="model-menu" hidden></div>
-      </div>
+      <label class="session-field" for="model-display">我的模型（仅本机）</label>
+      <input type="text" id="model-display" value="未配置" readonly tabindex="-1" spellcheck="false">
     </div>
   </aside>
 
@@ -1030,8 +1110,6 @@
       </div>
       <div class="chatbar-right">
         <span class="user-chip" id="user-chip" hidden></span>
-        <span class="quota" id="quota-hint"></span>
-        <a class="ghost-btn" id="download" href="#" hidden>下载 .md</a>
         <button class="ghost-btn" id="logout-btn" type="button" hidden>退出</button>
       </div>
     </header>
@@ -1077,12 +1155,12 @@
 
     <footer class="composer">
       <div class="composer-box">
-        <textarea id="topic" placeholder="给 LitAgent 一个研究主题，例如：面向 LLM 智能体的记忆机制研究现状（2022 年以来）"></textarea>
+        <textarea id="topic" placeholder="直接提问；需要批量检索或成稿时，我会给出任务建议，由你决定是否开始"></textarea>
         <div class="composer-row">
           <select id="mode" title="调研模式">
             <option value="deep">深度调研 · deep</option>
             <option value="survey">仅搜集 · survey</option>
-            <option value="chat">自由会话 · chat</option>
+            <option value="chat" selected>自由会话 · chat</option>
           </select>
           <select id="level" title="档位">
             <option value="low">low</option>
@@ -1112,62 +1190,58 @@
     </footer>
   </main>
 
+  <aside class="drawer" id="list-drawer" hidden aria-label="清单浏览">
+    <div class="drawer-resize" id="drawer-resize" title="拖动调整宽度"></div>
+    <div class="drawer-head">
+      <span class="drawer-title">清单</span>
+      <span class="drawer-sub" id="drawer-sub"></span>
+      <button class="drawer-close" id="drawer-close" type="button" title="关闭">×</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
   <div class="modal" id="login-modal" hidden>
     <div class="modal-card login-card">
-      <h3>登录 LitAgent</h3>
+      <h3 id="login-title">登录 LitAgent</h3>
       <label>用户名
         <input type="text" id="login-user" autocomplete="username" spellcheck="false">
       </label>
-      <label>访问令牌
-        <input type="password" id="login-token" autocomplete="current-password" spellcheck="false">
+      <label>密码
+        <input type="password" id="login-pass" autocomplete="current-password" spellcheck="false">
       </label>
+      <div id="register-fields" hidden>
+        <label>确认密码
+          <input type="password" id="login-pass2" autocomplete="new-password" spellcheck="false">
+        </label>
+        <label>邀请码
+          <input type="text" id="login-invite" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
       <div class="login-hint" id="login-hint"></div>
       <button type="button" id="login-btn">登录</button>
+      <button type="button" class="login-alt" id="login-switch">没有账号？用邀请码注册</button>
     </div>
   </div>
 
   <div class="modal" id="settings-modal" hidden>
     <div class="modal-card">
-      <header><b>模型配置</b><button class="icon-btn" id="settings-close" type="button" title="关闭">✕</button></header>
+      <header><b>模型设置（仅本机）</b><button class="icon-btn" id="settings-close" type="button" title="关闭">✕</button></header>
       <div class="local-key">
-        <label>我的 API Key（只保存在本浏览器，不写入服务器）
+        <label>API Key（必填，只保存在本浏览器）
           <input type="password" id="local-key" spellcheck="false" placeholder="sk-...">
         </label>
-        <label>Base URL（可选）
-          <input type="text" id="local-base" spellcheck="false" placeholder="留空则使用服务器默认">
+        <label>Base URL（必填）
+          <input type="text" id="local-base" spellcheck="false" placeholder="https://api.example.com/v1">
         </label>
-        <label>模型（可选）
-          <input type="text" id="local-model" spellcheck="false" placeholder="留空则使用服务器默认">
+        <label>模型（必填）
+          <input type="text" id="local-model" spellcheck="false" placeholder="deepseek-v4.1-flash">
         </label>
         <div class="row">
-          <button class="chip-btn" id="local-save" type="button">保存我的 Key</button>
+          <button class="chip-btn" id="local-save" type="button">保存到本浏览器</button>
           <button class="chip-btn" id="local-clear" type="button">清除</button>
           <span class="field-hint" id="local-hint"></span>
         </div>
-      </div>
-      <div class="profile-list" id="profile-list"></div>
-      <div class="profile-form" id="profile-form" hidden>
-        <label>名称
-          <input type="text" id="pf-name" spellcheck="false" placeholder="例如：中转站 / 官方 API">
-        </label>
-        <label>Base URL
-          <input type="text" id="pf-base" spellcheck="false" placeholder="https://api.example.com/v1">
-        </label>
-        <label>API Key
-          <input type="password" id="pf-key" spellcheck="false" placeholder="留空则复用 .env 里的密钥">
-        </label>
-        <label>模型
-          <input type="text" id="pf-model" spellcheck="false" placeholder="deepseek-v4.1-flash">
-        </label>
-        <div class="field-hint" id="pf-hint">新增后会自动切换到这份配置。</div>
-        <footer>
-          <button class="chip-btn" id="pf-cancel" type="button">取消</button>
-          <button class="new-btn" id="pf-save" type="button">保存</button>
-        </footer>
-      </div>
-      <div class="modal-actions">
-        <button class="chip-btn" id="profile-add" type="button">＋ 新增配置</button>
-        <span class="field-hint" id="set-hint">配置只保存在本机。</span>
+        <div class="field-hint">Key 不会上传服务器；每位用户必须配置自己的 Key。</div>
       </div>
     </div>
   </div>
@@ -1203,21 +1277,17 @@
     "deep/high": "30–50 篇候选，精读 20 篇",
     "chat/low": "单条消息最多 6 轮模型调用、8 次工具调用"
   };
-  var DL_MAP = { report: "report", outline: "outline", evidence: "evidence", plan: "plan" };
 
   var state = {
     jobId: null,
     running: false,
     stopping: false,
     session: "default",
-    mode: "deep",
-    surveyId: "",
+    mode: "chat",
     surveys: [],
     pickedSurveys: [],
     source: "",
     result: null,
-    settings: null,
-    editingProfile: null,
     sessionTitle: "",
     sessionTemporary: false,
     sessionMap: {},
@@ -1226,7 +1296,24 @@
     liveEvidence: 0,
     liveCandidates: null,
     es: null,
-    lastTopic: ""
+    lastTopic: "",
+    suggestions: {},
+    jobMode: "deep",
+    cpHints: {},
+    shownRuns: {},
+    activeCard: null,
+    activeTopic: "",
+    track: null,
+    trackLines: null,
+    trackNote: null,
+    trackAnchor: null,
+    timelineSeq: 0,
+    currentEl: null,
+    currentText: "",
+    currentKind: "",
+    currentAt: 0,
+    levelLines: {},
+    levelErrors: {}
   };
 
   var el = function (id) { return document.getElementById(id); };
@@ -1243,7 +1330,6 @@
   var stopBtn = el("stop-btn");
   var hint = el("hint");
   var logEl = el("log");
-  var downloadEl = el("download");
   var sessionItems = el("session-items");
   var themeBtn = el("theme-btn");
   var logGroups = {};
@@ -1287,15 +1373,9 @@
 
   function applyMe(res) {
     var user = res.user || {};
-    var q = res.quota || {};
     el("user-chip").hidden = false;
     el("logout-btn").hidden = false;
     el("user-chip").textContent = (user.name || "") + (user.admin ? " · 管理员" : "");
-    el("quota-hint").textContent =
-      "任务 " + (q.task_remaining != null ? q.task_remaining : "—") + "/" +
-      (q.task_limit != null ? q.task_limit : "—") +
-      " · 对话 " + (q.chat_remaining != null ? q.chat_remaining : "—") + "/" +
-      (q.chat_limit != null ? q.chat_limit : "—");
   }
 
   function checkAuth() {
@@ -1310,29 +1390,94 @@
     });
   }
 
+  var loginMode = "login";
+  function setLoginMode(mode) {
+    loginMode = mode === "register" ? "register" : "login";
+    var register = loginMode === "register";
+    el("login-title").textContent = register ? "注册 LitAgent" : "登录 LitAgent";
+    el("register-fields").hidden = !register;
+    el("login-btn").textContent = register ? "注册并登录" : "登录";
+    el("login-switch").textContent = register
+      ? "已有账号？返回登录"
+      : "没有账号？用邀请码注册";
+    el("login-pass").setAttribute("autocomplete", register ? "new-password" : "current-password");
+    el("login-hint").textContent = "";
+  }
+
+  function loginHint(text) {
+    el("login-hint").textContent = text || "";
+  }
+
   function doLogin() {
     var username = (el("login-user").value || "").trim();
-    var token = (el("login-token").value || "").trim();
-    if (!username || !token) {
-      el("login-hint").textContent = "请填写用户名和访问令牌";
+    var password = el("login-pass").value || "";
+    if (!username || !password) {
+      loginHint("请填写用户名和密码");
       return;
     }
-    el("login-hint").textContent = "";
+    loginHint("");
     fetch("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ username: username, token: token })
+      body: JSON.stringify({ username: username, password: password })
     }).then(function (res) { return res.json(); }).then(function (res) {
       if (!res.ok) {
-        el("login-hint").textContent = res.error || "登录失败";
+        loginHint(res.error || "登录失败");
         return;
       }
       hideLogin();
       location.reload();
     }).catch(function (err) {
-      el("login-hint").textContent = "无法连接服务：" + err.message;
+      loginHint("无法连接服务：" + err.message);
     });
+  }
+
+  function doRegister() {
+    var username = (el("login-user").value || "").trim();
+    var password = el("login-pass").value || "";
+    var confirm = el("login-pass2").value || "";
+    var invite = (el("login-invite").value || "").trim();
+    if (!username || !password) {
+      loginHint("请填写用户名和密码");
+      return;
+    }
+    if (password.length < 8) {
+      loginHint("密码至少 8 位");
+      return;
+    }
+    if (password !== confirm) {
+      loginHint("两次输入的密码不一致");
+      return;
+    }
+    if (!invite) {
+      loginHint("请填写邀请码");
+      return;
+    }
+    loginHint("");
+    fetch("/api/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-LitAgent": "1" },
+      credentials: "same-origin",
+      body: JSON.stringify({ username: username, password: password, invite: invite })
+    }).then(function (res) { return res.json(); }).then(function (res) {
+      if (!res.ok) {
+        loginHint(res.error || "注册失败");
+        return;
+      }
+      hideLogin();
+      location.reload();
+    }).catch(function (err) {
+      loginHint("无法连接服务：" + err.message);
+    });
+  }
+
+  function submitLogin() {
+    if (loginMode === "register") {
+      doRegister();
+    } else {
+      doLogin();
+    }
   }
 
   function logout() {
@@ -1355,6 +1500,24 @@
       return {};
     }
   }
+  // 请求头只能是 ISO-8859-1；中文/全角符号（例如从掩码里复制来的“…”）会直接让 fetch 抛错
+  var HEADER_ASCII_RE = /^[\x20-\x7E]+$/;
+  function localLLMProblem(cfg) {
+    cfg = cfg || localLLM();
+    if (!cfg.api_key) return "请先在 ⚙ 里填写自己的 API Key";
+    if (!cfg.base_url) return "请先在 ⚙ 里填写 Base URL";
+    if (!cfg.model) return "请先在 ⚙ 里填写模型名";
+    if (!HEADER_ASCII_RE.test(cfg.api_key)) {
+      return "API Key 含有中文或全角字符，请重新粘贴完整 Key";
+    }
+    if (!HEADER_ASCII_RE.test(cfg.base_url)) {
+      return "Base URL 含有中文或全角字符，请检查";
+    }
+    if (!HEADER_ASCII_RE.test(cfg.model)) {
+      return "模型名含有中文或全角字符，请检查";
+    }
+    return "";
+  }
   function llmHeaders() {
     var cfg = localLLM();
     var headers = {};
@@ -1375,13 +1538,24 @@
       base_url: (el("local-base").value || "").trim(),
       model: (el("local-model").value || "").trim()
     };
+    if (!cfg.api_key || !cfg.base_url || !cfg.model) {
+      el("local-hint").textContent = "API Key、Base URL、模型都需要填写";
+      return;
+    }
+    var problem = localLLMProblem(cfg);
+    if (problem) {
+      el("local-hint").textContent = problem;
+      return;
+    }
     try { localStorage.setItem("litagent-llm", JSON.stringify(cfg)); } catch (err) {}
-    el("local-hint").textContent = cfg.api_key ? "已保存到本浏览器" : "已清除 Key";
+    el("local-hint").textContent = "已保存到本浏览器，仅本机生效";
+    renderLocalModel();
   }
   function clearLocalKey() {
     try { localStorage.removeItem("litagent-llm"); } catch (err) {}
     loadLocalKey();
     el("local-hint").textContent = "已清除";
+    renderLocalModel();
   }
 
   /* ---------- 自由会话 ---------- */
@@ -1404,13 +1578,513 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  /* ---------- 对话内调研轨迹 ---------- */
+
+  var TRACK_MAX_LINES = 8;
+
+  function trackStart(info) {
+    info = info || {};
+    state.jobMode = info.mode || "deep";
+    state.cpHints = {};
+    state.levelLines = {};
+    state.levelErrors = {};
+    var mode = state.jobMode;
+    var card = document.createElement("div");
+    card.className = "chat-track live";
+    card.innerHTML =
+      '<div class="ct-head"><span class="ct-title">' +
+        esc(MODE_LABEL[mode] || mode) + '</span><span class="ct-badge">进行中</span></div>' +
+      '<div class="ct-sub">' +
+        esc((info.level || "low") + " · " + (info.topic || info.title || "")) + "</div>" +
+      '<div class="ct-note"></div>' +
+      '<div class="ct-phases"></div>' +
+      '<div class="ct-lines"></div>';
+    var ids = MODE_PHASES[mode] || MODE_PHASES.deep;
+    var stages = info.stages || {};
+    var phases = card.querySelector(".ct-phases");
+    ids.forEach(function (id) {
+      var chip = document.createElement("span");
+      chip.className = "ct-phase";
+      chip.dataset.phase = id;
+      chip.dataset.status = stages[id] || "pending";
+      chip.textContent = (PHASE_DEFS[id] || {}).label || id;
+      phases.appendChild(chip);
+    });
+    var box = el("chat-messages");
+    var anchor = state.trackAnchor;
+    if (anchor && anchor.parentNode === box) {
+      box.insertBefore(card, anchor);
+    } else {
+      box.appendChild(card);
+    }
+    state.track = card;
+    state.trackLines = card.querySelector(".ct-lines");
+    state.trackNote = card.querySelector(".ct-note");
+    state.currentEl = null;
+    state.currentText = "";
+    state.currentKind = "";
+    state.currentAt = 0;
+    box.scrollTop = box.scrollHeight;
+    return card;
+  }
+
+  function trackPhase(id, status) {
+    if (!state.track) return;
+    var chip = state.track.querySelector('[data-phase="' + id + '"]');
+    if (!chip) return;
+    chip.dataset.status = status;
+  }
+
+  function trackLine(key, text, title) {
+    if (!state.track) {
+      appendToolLine(text);
+      return;
+    }
+    if (state.cpHints[key]) return;
+    state.cpHints[key] = true;
+    var line = document.createElement("div");
+    line.className = "ct-line";
+    line.textContent = text;
+    if (title) line.title = title;
+    state.trackLines.appendChild(line);
+    if (state.currentEl && state.currentEl.parentNode === state.trackLines) {
+      state.trackLines.appendChild(state.currentEl);
+    }
+    // 超过上限时丢弃最早的行，保持轨迹卡片高度稳定（实时部分为覆盖式）；
+    // 级别行（L0–L3）各自保留，不参与丢弃，避免不同级别互相挤掉
+    while (state.trackLines.childElementCount > TRACK_MAX_LINES) {
+      var drop = null;
+      for (var i = 0; i < state.trackLines.children.length; i += 1) {
+        var child = state.trackLines.children[i];
+        if (child === state.currentEl) continue;
+        if (child.dataset && child.dataset.level) continue;
+        drop = child;
+        break;
+      }
+      if (!drop) break;
+      state.trackLines.removeChild(drop);
+    }
+    var box = el("chat-messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function trackCurrent(text, title, kind) {
+    if (!state.track) {
+      appendToolLine(text);
+      return;
+    }
+    state.currentText = text;
+    state.currentKind = kind || "model";
+    state.currentAt = Date.now();
+    if (!state.currentEl || !state.currentEl.parentNode) {
+      state.currentEl = document.createElement("div");
+      state.currentEl.className = "ct-line ct-current";
+    }
+    state.currentEl.title = title || "";
+    state.trackLines.appendChild(state.currentEl);
+    updateCurrentLine();
+    var box = el("chat-messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function updateCurrentLine() {
+    if (!state.currentEl || !state.currentText) return;
+    if (!state.track || !state.track.classList.contains("live")) return;
+    var sec = Math.max(0, Math.round((Date.now() - (state.currentAt || Date.now())) / 1000));
+    // 超过 15 秒仍未推进：按当前动作说明在等什么，别把精读下载说成检索超时
+    var waiting = "";
+    if (sec >= 15) {
+      if (state.currentKind === "read") waiting = "，正在下载并解析 PDF 全文";
+      else if (state.currentKind === "search") waiting = "，仍在等待 arXiv 响应";
+      else waiting = "，仍在等待模型响应";
+    }
+    state.currentEl.textContent = state.currentText +
+      (sec >= 3 ? "（已 " + sec + " 秒" + waiting + "）" : "");
+  }
+
+  function clearCurrentLine() {
+    if (state.currentEl) {
+      if (state.currentEl.dataset && state.currentEl.dataset.level) {
+        // 级别行按级别留存，只取消"当前"高亮，不删除
+        state.currentEl.className = "ct-line";
+      } else if (state.currentEl.parentNode) {
+        state.currentEl.parentNode.removeChild(state.currentEl);
+      }
+    }
+    state.currentEl = null;
+    state.currentText = "";
+    state.currentKind = "";
+  }
+
+  // 把后端的原始网络异常翻译成用户能看懂的一句话，避免长 URL 撑爆一行
+  function progressErrorText(raw) {
+    var text = String(raw || "").trim() || "未知错误";
+    if (text.indexOf("HTTP 429") >= 0) return "arXiv 限流（HTTP 429），本条检索式放弃";
+    if (text.indexOf("ProxyError") >= 0 || text.indexOf("SSLError") >= 0) {
+      return "网络连接失败，本条检索式放弃";
+    }
+    if (text.indexOf("Timeout") >= 0 || text.indexOf("timed out") >= 0) {
+      return "arXiv 响应超时，本条检索式放弃";
+    }
+    if (text.indexOf("HTTP 5") >= 0) return "arXiv 服务端异常（HTTP 5xx）";
+    return text.length > 90 ? text.slice(0, 90) + "…" : text;
+  }
+
+  // 逐级放宽的四个级别在用户看来只是"检索式从哪来"，标签要写清楚
+  var LEVEL_LABEL = { L0: "原式", L1: "放宽", L2: "同义", L3: "分类" };
+
+  function shortQuery(query) {
+    var text = String(query || "")
+      .replace(/\b(?:all|ti|abs|au|cat|co|jr|rn|id):/g, " ")
+      .replace(/["()]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!text) return "检索式";
+    return text.length > 46 ? text.slice(0, 46) + "…" : text;
+  }
+
+  function levelTag(p) {
+    var level = p.level || "";
+    var label = LEVEL_LABEL[level] || "检索";
+    if (p.level_index && p.level_total) {
+      return level + " " + label + " " + p.level_index + "/" + p.level_total;
+    }
+    return level ? level + " " + label : label;
+  }
+
+  function setTrackNote(text) {
+    if (!state.trackNote) return;
+    state.trackNote.textContent = text || "";
+    if (text) state.trackNote.classList.add("on");
+    else state.trackNote.classList.remove("on");
+  }
+
+  // 每个放宽级别只占一行：同一级别内新事件覆盖旧事件，级别之间各占一行互不挤占
+  function levelLine(level) {
+    if (!state.levelLines) state.levelLines = {};
+    var node = state.levelLines[level];
+    if (!node || !node.parentNode) {
+      node = document.createElement("div");
+      node.className = "ct-line";
+      node.dataset.level = level;
+      state.trackLines.appendChild(node);
+      state.levelLines[level] = node;
+    }
+    return node;
+  }
+
+  function writeLevelLine(node, text, title) {
+    node.textContent = text;
+    node.title = title || "";
+  }
+
+  function activateLevelLine(node, text, title) {
+    node.className = "ct-line ct-current";
+    writeLevelLine(node, text, title);
+    state.trackLines.appendChild(node);
+    state.currentEl = node;
+    state.currentText = text;
+    state.currentKind = "search";
+    state.currentAt = Date.now();
+    updateCurrentLine();
+    var box = el("chat-messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function progressErrorShort(raw) {
+    var text = String(raw || "");
+    if (text.indexOf("HTTP 429") >= 0) return "429 限流";
+    if (text.indexOf("HTTP 5") >= 0) return "服务端 5xx";
+    if (text.indexOf("Timeout") >= 0 || text.indexOf("timed out") >= 0) return "响应超时";
+    if (text.indexOf("ProxyError") >= 0 || text.indexOf("SSLError") >= 0) return "连接失败";
+    return "检索失败";
+  }
+
+  function trackProgress(p) {
+    if (p.event === "level") return; // 级别已写在每一行开头，不再单独占一行
+    var node = levelLine(p.level);
+    var tag = levelTag(p);
+    var head = tag + "「" + shortQuery(p.query) + "」";
+    var full = tag + "「" + String(p.query || "") + "」";
+    if (p.event === "query_start") {
+      state.levelErrors[p.level] = "";
+      activateLevelLine(node, head, full);
+      return;
+    }
+    if (p.event === "request") {
+      activateLevelLine(node, head + " · 第 " + (p.page || 1) + " 页", full);
+      return;
+    }
+    if (p.event === "error") {
+      // 失败信息先记在该级别行上，随后的完成事件用同一行覆盖并带上原因
+      state.levelErrors[p.level] = progressErrorShort(p.error);
+      clearCurrentLine();
+      writeLevelLine(
+        node,
+        head + " 失败：" + progressErrorText(p.error) +
+          (p.duration != null ? "（" + p.duration + " 秒）" : ""),
+        full + " → " + (p.error || "")
+      );
+      return;
+    }
+    if (p.event === "query_done") {
+      var parts = ["新增 " + (p.added || 0) + " 篇"];
+      if (p.filtered) parts.push("范围过滤 " + p.filtered + " 篇");
+      parts.push("累计 " + (p.count || 0) + " 篇");
+      if (p.duration != null) parts.push(p.duration + " 秒");
+      var failed = state.levelErrors[p.level];
+      state.levelErrors[p.level] = "";
+      clearCurrentLine();
+      writeLevelLine(
+        node,
+        tag + " 完成：" + parts.join(" · ") + (failed ? "（" + failed + "，已跳过）" : ""),
+        full
+      );
+      if (p.index && p.total) {
+        setTrackNote(
+          "已检索 " + p.index + "/" + p.total + " 条 · 候选 " + (p.count || 0) + " 篇"
+        );
+      }
+    }
+  }
+
+  function trackFinish(ok, stopped, stats, error) {
+    var card = state.track;
+    if (!card) return;
+    card.classList.remove("live");
+    clearCurrentLine();
+    var badge = card.querySelector(".ct-badge");
+    stats = stats || {};
+    if (ok && !stopped) {
+      badge.textContent = "已完成";
+      trackLine("finished", "调研完成：候选 " +
+        fmt(stats.candidates || state.liveCandidates || 0) + " 篇，证据 " +
+        fmt(stats.evidence || 0) + " 条");
+    } else if (stopped) {
+      badge.textContent = "已停止";
+      card.classList.add("failed");
+      trackLine("finished", "调研已停止，已完成的阶段产物保留");
+    } else {
+      badge.textContent = "失败";
+      card.classList.add("failed");
+      trackLine("finished", "调研失败：" + (error || "未知错误"));
+    }
+  }
+
+  function showSuggestion(ev) {
+    var data;
+    try {
+      data = JSON.parse(ev.content || "");
+    } catch (err) {
+      return;
+    }
+    var sug = data && data.suggestion;
+    if (!sug || !MODE_LABEL[sug.mode]) return;
+    if (state.running && state.source === "run") return;
+
+    var key = (state.session || "default") + "|" + sug.topic;
+    if (state.suggestions[key]) return;
+    state.suggestions[key] = true;
+
+    var card = document.createElement("div");
+    card.className = "chat-suggest";
+    var head = document.createElement("div");
+    head.className = "cs-title";
+    head.textContent = "建议：" + (MODE_LABEL[sug.mode] || sug.mode);
+    card.appendChild(head);
+
+    var topic = document.createElement("div");
+    topic.className = "cs-topic";
+    topic.textContent = sug.topic;
+    card.appendChild(topic);
+
+    if (sug.reason) {
+      var reason = document.createElement("div");
+      reason.className = "cs-reason";
+      reason.textContent = sug.reason;
+      card.appendChild(reason);
+    }
+
+    // 范围一律展示：用户指定就显示用户的，未指定显示默认覆盖规则
+    var frame = sug.timeframe || {};
+    var range = document.createElement("div");
+    range.className = "cs-range";
+    if (frame.explicit) {
+      range.innerHTML = "时间范围：<b>" + esc(frame.label || "") + "</b>" +
+        (frame.start ? "（" + esc(frame.start) + " 至 " + esc(frame.end) + "）" : "");
+    } else {
+      range.innerHTML = "时间范围：<b>" + esc(frame.label || "默认（A/B 会近 5 年 + 近半年预印本）") + "</b>";
+    }
+    card.appendChild(range);
+
+    var rankInfo = sug.ranks || {};
+    var rank = document.createElement("div");
+    rank.className = "cs-range";
+    rank.innerHTML = "会议等级：<b>" + esc(rankInfo.label || "A/B 会（默认）") + "</b>" +
+      (rankInfo.explicit ? "（只收正式论文，不含预印本）" : "");
+    card.appendChild(rank);
+
+    // 档位由用户在卡片里选，survey/deep 共用同一个选择，默认 mid
+    var levelWrap = document.createElement("label");
+    levelWrap.className = "cs-level";
+    var levelText = document.createElement("span");
+    levelText.textContent = "档位";
+    levelWrap.appendChild(levelText);
+    var levelPick = document.createElement("select");
+    levelPick.className = "cs-level-select";
+    [["low", "low · 快速"], ["mid", "mid · 均衡"], ["high", "high · 最全"]].forEach(function (pair) {
+      var option = document.createElement("option");
+      option.value = pair[0];
+      option.textContent = pair[1];
+      levelPick.appendChild(option);
+    });
+    levelPick.value = ["low", "mid", "high"].indexOf(sug.level) >= 0 ? sug.level : "mid";
+    levelWrap.appendChild(levelPick);
+    card.appendChild(levelWrap);
+
+    // 复用已有清单：只在深度调研时生效，最多 3 份
+    var reuseBox = document.createElement("div");
+    reuseBox.className = "cs-surveys";
+    card.appendChild(reuseBox);
+    renderSurveyReuse(reuseBox, sug.survey_ids);
+    if (!state.surveys.length) {
+      refreshSurveys(state.session).then(function () {
+        if (!card.classList.contains("launched")) {
+          renderSurveyReuse(reuseBox, sug.survey_ids);
+        }
+      });
+    }
+
+    var actions = document.createElement("div");
+    actions.className = "cs-actions";
+
+    var primary = document.createElement("button");
+    primary.className = "cs-primary";
+    primary.textContent = "开始" + (MODE_LABEL[sug.mode] || "");
+    primary.addEventListener("click", function () {
+      launchFromSuggestion(sug.mode, levelPick.value, sug.topic, card, sug.timeframe, sug.ranks);
+    });
+    actions.appendChild(primary);
+
+    var altMode = sug.mode === "deep" ? "survey" : "deep";
+    var alt = document.createElement("button");
+    alt.textContent = "改用" + (MODE_LABEL[altMode] || "");
+    alt.addEventListener("click", function () {
+      launchFromSuggestion(altMode, levelPick.value, sug.topic, card, sug.timeframe, sug.ranks);
+    });
+    actions.appendChild(alt);
+
+    var skip = document.createElement("button");
+    skip.textContent = "不用了";
+    skip.addEventListener("click", function () {
+      card.remove();
+    });
+    actions.appendChild(skip);
+
+    card.appendChild(actions);
+    var box = el("chat-messages");
+    box.appendChild(card);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderSurveyReuse(box, preselect) {
+    var picked = (preselect || []).map(String);
+    var usable = (state.surveys || []).filter(function (item) {
+      return item.status === "done" || item.status === "partial";
+    });
+    box.innerHTML = "";
+    if (!usable.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    var head = document.createElement("div");
+    head.className = "cs-surveys-head";
+    head.textContent = "复用清单（可选，最多 3 份，仅深度调研生效）";
+    box.appendChild(head);
+    var labels = surveyLabelMap();
+    var checked = 0;
+    usable.forEach(function (item) {
+      var row = document.createElement("label");
+      row.className = "cs-survey-item";
+      var pick = document.createElement("input");
+      pick.type = "checkbox";
+      pick.value = item.survey_id;
+      if (picked.indexOf(String(item.survey_id)) >= 0 && checked < 3) {
+        pick.checked = true;
+        checked += 1;
+      }
+      pick.addEventListener("change", function () {
+        var picked = box.querySelectorAll("input:checked");
+        if (picked.length > 3) {
+          pick.checked = false;
+          setHint("一次最多导入 3 份清单", true);
+          return;
+        }
+        head.textContent = "复用清单（已选 " + picked.length + "/3，仅深度调研生效）";
+      });
+      var text = document.createElement("span");
+      text.innerHTML = "<b>" + esc(labels[item.survey_id] || item.title || item.survey_id) + "</b>" +
+        '<span class="meta">' + esc(item.count || 0) + " 篇 · " + esc(item.status || "") +
+        (item.status === "partial" ? " · 缺 " + esc(item.shortfall || 0) : "") + "</span>";
+      row.appendChild(pick);
+      row.appendChild(text);
+      box.appendChild(row);
+    });
+    if (checked) {
+      head.textContent = "复用清单（已选 " + checked + "/3，仅深度调研生效）";
+    }
+  }
+
+  function launchFromSuggestion(mode, level, topic, card, timeframe, ranks) {
+    if (state.running) {
+      setHint("任务运行中，稍后再试。", true);
+      return;
+    }
+    card.classList.add("launched");
+    state.activeCard = card;
+    state.activeTopic = topic;
+    Array.prototype.forEach.call(card.querySelectorAll("button, select, input"), function (btn) {
+      btn.disabled = true;
+    });
+    modeSelect.value = mode;
+    if (levelSelect.querySelector('option[value="' + level + '"]')) {
+      levelSelect.value = level;
+    }
+    // 清单只对深度调研生效；点“改用仅搜集”时忽略已勾选的清单
+    state.pickedSurveys = mode === "deep"
+      ? Array.prototype.map.call(card.querySelectorAll(".cs-surveys input:checked"), function (box) {
+          return box.value;
+        })
+      : [];
+    resumeInput.checked = false;
+    topicInput.value = "";
+    autoGrowTopic();
+    var anchor = card.previousElementSibling;
+    while (anchor && !(anchor.classList &&
+        anchor.classList.contains("chat-msg") &&
+        anchor.classList.contains("assistant"))) {
+      anchor = anchor.previousElementSibling;
+    }
+    state.trackAnchor = anchor || null;
+    startRun({
+      fromSuggestion: true, topic: topic, mode: mode, level: level,
+      timeframe: timeframe, ranks: ranks
+    });
+    // 任务参数已提交，界面仍保持在自由会话
+    modeSelect.value = "chat";
+  }
+
   function renderRunCard(run) {
     var box = el("chat-messages");
     var div = document.createElement("div");
     div.className = "run-card";
     var title = (MODE_LABEL[run.mode] || run.mode) + " · " + (run.level || "");
     var link = "";
-    if (run.run_id) {
+    if (run.mode === "survey") {
+      // 仅搜集没有报告，只能看清单
+      link = ' · <button type="button" class="link-btn js-open-list">查看清单</button>';
+    } else if (run.run_id && run.status === "done") {
       link = ' · <a href="/api/file?session=' + encodeURIComponent(state.session) +
         "&name=report&run=" + encodeURIComponent(run.run_id) + '">下载报告</a>';
     }
@@ -1423,14 +2097,39 @@
   }
 
   function loadTimeline() {
+    var seq = (state.timelineSeq || 0) + 1;
+    state.timelineSeq = seq;
     var box = el("chat-messages");
     box.innerHTML = "";
+    state.shownRuns = {};
+    state.track = null;
+    state.trackLines = null;
+    state.trackNote = null;
+    state.trackAnchor = null;
+    state.levelLines = {};
+    state.levelErrors = {};
     api("/api/timeline?session=" + encodeURIComponent(state.session)).then(function (res) {
+      // 期间又切了会话或删了会话：丢弃这次旧响应，避免把旧对话重新贴回来
+      if (seq !== state.timelineSeq) return;
       if (!res.ok) return;
       (res.messages || []).forEach(function (item) {
         appendChatBubble(item.role === "user" ? "user" : "assistant", item.content);
       });
-      (res.runs || []).forEach(renderRunCard);
+      (res.runs || []).forEach(function (run) {
+        if (run.run_id) state.shownRuns[run.run_id] = true;
+        renderRunCard(run);
+      });
+    });
+  }
+
+  function appendTimelineRuns() {
+    api("/api/timeline?session=" + encodeURIComponent(state.session)).then(function (res) {
+      if (!res.ok) return;
+      (res.runs || []).forEach(function (run) {
+        if (!run.run_id || state.shownRuns[run.run_id]) return;
+        state.shownRuns[run.run_id] = true;
+        renderRunCard(run);
+      });
     });
   }
 
@@ -1442,10 +2141,25 @@
     if (chat) loadTimeline();
   }
 
+  // 对话框是否正在显示：以 DOM 可见性为准，不能只看隐藏的模式下拉值，
+  // 否则任务结束后下拉被同步成 survey/deep 时，删除会话会漏掉对话区刷新。
+  function chatVisible() {
+    var view = el("chat-view");
+    return !!view && !view.hidden;
+  }
+
   function handleChatEvent(ev, bubble) {
     if (!ev) return;
-    if (ev.kind === "message") {
-      if (ev.content) {
+    if (ev.kind === "delta") {
+      if (!bubble.dataset.streaming) {
+        if (bubble.textContent) bubble.textContent += "\n";
+        bubble.dataset.streaming = "1";
+      }
+      bubble.textContent += ev.content || "";
+    } else if (ev.kind === "message") {
+      if (bubble.dataset.streaming) {
+        delete bubble.dataset.streaming;
+      } else if (ev.content) {
         bubble.textContent += (bubble.textContent ? "\n" : "") + ev.content;
       }
       if ((ev.tool_calls || []).length) {
@@ -1454,7 +2168,11 @@
     } else if (ev.kind === "tool_start") {
       appendToolLine("调用 " + ev.tool + " " + (ev.arguments || ""));
     } else if (ev.kind === "tool_end") {
-      appendToolLine((ev.error ? "失败 " : "完成 ") + ev.tool);
+      if (ev.tool === "propose_run" && !ev.error) {
+        showSuggestion(ev);
+      } else {
+        appendToolLine((ev.error ? "失败 " : "完成 ") + ev.tool);
+      }
     } else if (ev.kind === "error") {
       appendChatBubble("error", ev.message || "出错了");
     } else if (ev.kind === "done") {
@@ -1470,6 +2188,27 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  // 直接开聊时沿用当前会话；只有完全没有会话时才新建临时会话。
+  // 早期遗留会话的目录名就叫 default，不能把它当成“没有会话”，否则选中它再发言会另开新会话。
+  function ensureChatSession() {
+    if (state.session) {
+      return Promise.resolve(state.session);
+    }
+    return api("/api/session/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    }).then(function (res) {
+      if (!res.ok) return "default";
+      state.session = res.name;
+      state.sessionTitle = res.title;
+      state.sessionTemporary = true;
+      markActiveSession(res.name);
+      refreshSessions();
+      return res.name;
+    }).catch(function () { return "default"; });
+  }
+
   function sendChat(text) {
     if (state.running) return;
     if (!text) {
@@ -1477,54 +2216,67 @@
       topicInput.focus();
       return;
     }
-    state.session = (state.session || "default").replace(/[^A-Za-z0-9_.-]/g, "") || "default";
+    var llmProblem = localLLMProblem();
+    if (llmProblem) {
+      setHint(llmProblem, true);
+      openSettings();
+      return;
+    }
     state.mode = "chat";
+    state.source = "chat";
     state.running = true;
     setRunning(true);
     topicInput.value = "";
     appendChatBubble("user", text);
     var bubble = appendChatBubble("assistant", "");
-    var headers = Object.assign({ "Content-Type": "application/json" }, llmHeaders());
+    var headers = Object.assign(
+      { "Content-Type": "application/json", "X-LitAgent": "1" },
+      llmHeaders()
+    );
 
-    fetch("/api/chat", {
-      method: "POST",
-      headers: headers,
-      credentials: "same-origin",
-      body: JSON.stringify({ session: state.session, message: text })
-    }).then(function (res) {
-      if (!res.ok) {
-        return res.json().then(function (data) {
-          throw new Error(data.error || "请求失败");
-        });
-      }
-      var reader = res.body.getReader();
-      var decoder = new TextDecoder();
-      var pending = "";
-
-      function pump() {
-        return reader.read().then(function (chunk) {
-          if (chunk.done) return;
-          pending += decoder.decode(chunk.value, { stream: true });
-          var parts = pending.split("\n\n");
-          pending = parts.pop();
-          parts.forEach(function (part) {
-            part.split("\n").forEach(function (line) {
-              if (line.indexOf("data: ") !== 0) return;
-              try {
-                handleChatEvent(JSON.parse(line.slice(6)), bubble);
-              } catch (err) {}
-            });
+    ensureChatSession().then(function (session) {
+      state.session = session;
+      return fetch("/api/chat", {
+        method: "POST",
+        headers: headers,
+        credentials: "same-origin",
+        body: JSON.stringify({ session: state.session, message: text })
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.json().then(function (data) {
+            throw new Error(data.error || "请求失败");
           });
-          return pump();
-        });
-      }
-      return pump();
+        }
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var pending = "";
+
+        function pump() {
+          return reader.read().then(function (chunk) {
+            if (chunk.done) return;
+            pending += decoder.decode(chunk.value, { stream: true });
+            var parts = pending.split("\n\n");
+            pending = parts.pop();
+            parts.forEach(function (part) {
+              part.split("\n").forEach(function (line) {
+                if (line.indexOf("data: ") !== 0) return;
+                try {
+                  handleChatEvent(JSON.parse(line.slice(6)), bubble);
+                } catch (err) {}
+              });
+            });
+            return pump();
+          });
+        }
+        return pump();
+      });
     }).catch(function (err) {
       appendChatBubble("error", err.message);
     }).then(function () {
       state.running = false;
       setRunning(false);
       refreshMe();
+      refreshSessions();
     });
   }
 
@@ -1553,6 +2305,7 @@
   }
 
   function setPhase(id, status, info) {
+    trackPhase(id, status);
     var card = phaseCards[id];
     if (!card) return;
     card.dataset.status = status;
@@ -1857,7 +2610,7 @@
       return '<span class="badge rank-' + rank.toLowerCase() + '">' + esc(rank) +
         (item.venue ? " · " + esc(item.venue) : "") + "</span>";
     }
-    if (item.is_recent) return '<span class="badge recent">近 6 月</span>';
+    if (item.is_recent) return '<span class="badge recent">未正式发表</span>';
     return "";
   }
 
@@ -1968,8 +2721,9 @@
     return labels;
   }
 
-  function renderSurveyList() {
-    var box = el("panel-survey");
+  function renderSurveyList(target) {
+    var box = typeof target === "string" ? el(target) : (target || el("panel-survey"));
+    if (!box) return;
     if (!state.surveys.length) {
       box.innerHTML = emptyHtml(
         "还没有清单",
@@ -2000,6 +2754,88 @@
       ' 的清单</span><span class="badge">' + state.surveys.length +
       " 份 · 点击标题展开</span></div>" +
       '<div class="survey-cards">' + cards + "</div>";
+  }
+
+  /* ---------- 右侧清单抽屉 ---------- */
+  var DRAWER_MIN = 300;
+  var DRAWER_DEFAULT = 440;
+
+  function drawerWidth() {
+    var node = el("list-drawer");
+    return node ? node.getBoundingClientRect().width : DRAWER_DEFAULT;
+  }
+
+  function applyDrawerWidth(width) {
+    var node = el("list-drawer");
+    if (!node) return;
+    var max = Math.max(DRAWER_MIN, Math.floor(window.innerWidth * 0.72));
+    var next = Math.max(DRAWER_MIN, Math.min(Math.round(width), max));
+    node.style.width = next + "px";
+    try { localStorage.setItem("litagent-drawer-w", String(next)); } catch (err) {}
+  }
+
+  function renderDrawerSurveys() {
+    var node = el("list-drawer");
+    var body = el("drawer-body");
+    if (!node || !body || node.hidden) return;
+    var total = state.surveys.reduce(function (sum, item) {
+      return sum + Number(item.count || 0);
+    }, 0);
+    el("drawer-sub").textContent = state.surveys.length
+      ? state.surveys.length + " 份 · " + fmt(total) + " 篇"
+      : "";
+    renderSurveyList(body);
+  }
+
+  function openDrawer() {
+    var node = el("list-drawer");
+    if (!node) return;
+    if (node.hidden) {
+      var saved = 0;
+      try { saved = Number(localStorage.getItem("litagent-drawer-w")) || 0; } catch (err) {}
+      applyDrawerWidth(saved || DRAWER_DEFAULT);
+      node.hidden = false;
+    }
+    renderDrawerSurveys();
+    refreshSurveys(state.session);
+  }
+
+  function closeDrawer() {
+    var node = el("list-drawer");
+    if (node) node.hidden = true;
+  }
+
+  function bindDrawer() {
+    var handle = el("drawer-resize");
+    var node = el("list-drawer");
+    if (handle && node) {
+      handle.addEventListener("mousedown", function (event) {
+        event.preventDefault();
+        var startX = event.clientX;
+        var startWidth = node.getBoundingClientRect().width;
+        node.classList.add("resizing");
+        document.body.classList.add("drawer-dragging");
+        function onMove(moveEvent) {
+          applyDrawerWidth(startWidth + (startX - moveEvent.clientX));
+        }
+        function onUp() {
+          node.classList.remove("resizing");
+          document.body.classList.remove("drawer-dragging");
+          document.removeEventListener("mousemove", onMove);
+          document.removeEventListener("mouseup", onUp);
+        }
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+      });
+      window.addEventListener("resize", function () {
+        if (!node.hidden) applyDrawerWidth(drawerWidth());
+      });
+    }
+    el("drawer-close").addEventListener("click", closeDrawer);
+    el("drawer-body").addEventListener("click", function (event) {
+      var button = event.target.closest("[data-survey-toggle]");
+      if (button) toggleSurvey(button.dataset.surveyToggle, el("drawer-body"));
+    });
   }
 
   var RANK_ORDER = { A: 0, B: 1, C: 2 };
@@ -2090,12 +2926,12 @@
       renderSurveyTable(papers, sortMode);
   }
 
-  function surveyCard(id) {
-    return document.querySelector('[data-survey-card="' + id + '"]');
+  function surveyCard(id, root) {
+    return (root || document).querySelector('[data-survey-card="' + id + '"]');
   }
 
-  function toggleSurvey(id) {
-    var card = surveyCard(id);
+  function toggleSurvey(id, root) {
+    var card = surveyCard(id, root);
     if (!card) return;
     var detail = card.querySelector(".survey-detail");
     var summary = card.querySelector(".survey-summary");
@@ -2103,15 +2939,11 @@
       detail.hidden = true;
       card.classList.remove("open");
       summary.setAttribute("aria-expanded", "false");
-      if (state.surveyId === id) state.surveyId = "";
-      updateDownload();
       return;
     }
     card.classList.add("open");
     detail.hidden = false;
     summary.setAttribute("aria-expanded", "true");
-    state.surveyId = id;
-    updateDownload();
     if (detail.dataset.loaded === "1") return;
     detail.innerHTML = '<div class="hint">正在读取清单…</div>';
     api("/api/survey?session=" + encodeURIComponent(state.session) +
@@ -2159,8 +2991,6 @@
           btn.textContent = "删除清单";
           return;
         }
-        state.surveyId = "";
-        updateDownload();
         setHint("已删除清单「" + (survey.title || survey.survey_id) + "」。");
         refreshSurveys(state.session);
         refreshSessions();
@@ -2195,7 +3025,7 @@
       el("side-survey-total").textContent = fmt(total) + " 篇";
       renderSurveyPicker();
       renderSurveyList();
-      updateDownload();
+      renderDrawerSurveys();
     });
   }
 
@@ -2211,7 +3041,9 @@
     var partial = partialInfo(result);
     if (result.mode && MODE_PHASES[result.mode] && !state.running) {
       state.mode = result.mode;
-      modeSelect.value = result.mode;
+      // 对话视图下不把隐藏的模式下拉改回 survey/deep，否则下一次发送会被当成调研任务，
+      // 删除会话等按模式分流的逻辑也会走错分支。
+      if (!chatVisible()) modeSelect.value = result.mode;
       updatePresetHint();
       var expected = MODE_PHASES[state.mode].join(",");
       if (Object.keys(phaseCards).join(",") !== expected) buildPhases(state.mode);
@@ -2285,7 +3117,6 @@
     }
 
     updateMeta();
-    updateDownload();
   }
 
   function updateMeta() {
@@ -2321,26 +3152,6 @@
     }
   }
 
-  function updateDownload() {
-    var active = document.querySelector(".tab.active");
-    if (active && active.dataset.tab === "survey" && state.surveyId) {
-      downloadEl.hidden = false;
-      downloadEl.textContent = "下载清单 .jsonl";
-      downloadEl.href = "/api/file?session=" + encodeURIComponent(state.session) +
-        "&name=survey&id=" + encodeURIComponent(state.surveyId);
-      return;
-    }
-    var name = active ? DL_MAP[active.dataset.tab] : null;
-    if (!name || !state.session) {
-      downloadEl.hidden = true;
-      return;
-    }
-    var filename = { plan: "plan.json", evidence: "evidence.jsonl", outline: "outline.md", report: "report.md" }[name];
-    downloadEl.hidden = false;
-    downloadEl.textContent = "下载 " + filename;
-    downloadEl.href = "/api/file?session=" + encodeURIComponent(state.session) + "&name=" + name;
-  }
-
   /* ---------- 标签页 ---------- */
   function showTab(name) {
     var tabs = document.querySelectorAll(".tab");
@@ -2351,7 +3162,6 @@
     Array.prototype.forEach.call(panels, function (panel) {
       panel.classList.toggle("active", panel.dataset.panel === name);
     });
-    updateDownload();
   }
 
   document.getElementById("tabs").addEventListener("click", function (event) {
@@ -2375,16 +3185,77 @@
 
   /* ---------- 事件流 ---------- */
   function handleEvent(payload) {
+    if (payload.kind === "progress") {
+      trackProgress(payload);
+      return;
+    }
     if (payload.kind === "queued") {
       setHint("排队中：前面还有 " + Math.max(0, (payload.position || 1) - 1) + " 个任务");
+      trackLine("queued", "任务排队中：前面还有 " +
+        Math.max(0, (payload.position || 1) - 1) + " 个任务");
       return;
     }
     if (payload.kind === "started") {
       setHint("开始执行…");
+      trackLine("started", "任务开始执行");
       return;
     }
     if (payload.kind === "phase") {
       setPhase(payload.phase, payload.status, payload.info);
+      var info = payload.info || {};
+      if (["done", "degraded", "failed", "skipped", "stopped"].indexOf(payload.status) >= 0) {
+        clearCurrentLine();
+      }
+      if (payload.status === "start" && payload.phase === "plan") {
+        trackCurrent("规划中：生成检索计划");
+      }
+      if (payload.status === "start" && payload.phase === "outline") {
+        trackCurrent("生成大纲中");
+      }
+      if (payload.status === "start" && payload.phase === "report") {
+        trackCurrent("成稿中");
+      }
+      if (payload.status === "start" && payload.phase === "collect" &&
+          !info.reading && !info.queries) {
+        trackCurrent("检索中…");
+      }
+      if (payload.status === "start" && info.queries) {
+        trackLine("queries", "开始检索：" + info.queries + " 条检索式");
+      }
+      if (payload.status === "start" && info.reading) {
+        var reading = info.reading;
+        // 精读是逐篇推进的同一件事：只保留当前这篇，新的一条直接覆盖旧的
+        trackCurrent(
+          "精读 " + reading.index + "/" + reading.total + "：" +
+            (reading.title || reading.arxiv_id || ""),
+          reading.arxiv_id || "",
+          "read"
+        );
+      }
+      if (payload.status === "done" && payload.phase === "plan") {
+        trackLine("plan", "检索计划完成");
+      }
+      if ((payload.status === "done" || payload.status === "degraded") &&
+          payload.phase === "collect") {
+        var got = info.candidates != null ? info.candidates : info.count;
+        var parts = ["候选 " + fmt(got || 0) + " 篇"];
+        if (info.selected) parts.push("精读 " + fmt(info.selected) + " 篇");
+        var line = "检索阶段完成：" + parts.join(" · ");
+        if (state.jobMode !== "survey") {
+          line += " · 证据 " + fmt(info.count || 0) + " 条";
+        }
+        var extra = "";
+        if (info.failed && info.failed.length) {
+          extra = "（" + info.failed.length + " 篇精读失败已排除）";
+        }
+        trackLine("collect", line + extra);
+      }
+      if (payload.status === "done" && payload.phase === "outline") {
+        trackLine("outline", "大纲完成");
+      }
+      if (payload.status === "done" && payload.phase === "report") {
+        trackLine("report", "报告生成完成");
+      }
       if (payload.status === "done" || payload.status === "skipped" ||
           payload.status === "degraded") {
         state.phaseUsage[payload.phase] = {
@@ -2395,12 +3266,12 @@
       }
       if ((payload.status === "done" || payload.status === "degraded") &&
           payload.phase === "collect" && payload.info) {
-        if (payload.info.count && state.mode !== "survey") {
+        if (payload.info.count && state.jobMode !== "survey") {
           state.liveEvidence = payload.info.count;
           el("stat-evidence").textContent = state.liveEvidence;
         }
         var candidates = payload.info.candidates;
-        if (candidates == null && state.mode === "survey") candidates = payload.info.count;
+        if (candidates == null && state.jobMode === "survey") candidates = payload.info.count;
         if (candidates != null) {
           state.liveCandidates = candidates;
           el("stat-candidates").textContent = fmt(candidates);
@@ -2420,6 +3291,24 @@
       state.running = false;
       setRunning(false);
       refreshSessions();
+      var stats = payload.stats || {};
+      trackFinish(payload.ok, payload.stopped, stats, payload.error);
+      if (payload.ok && !payload.stopped) {
+        state.activeCard = null;
+      }
+      if (!payload.ok && !payload.stopped && state.activeCard) {
+        // 失败后允许用户用同一张卡片重试
+        state.activeCard.classList.remove("launched");
+        Array.prototype.forEach.call(state.activeCard.querySelectorAll("button"), function (btn) {
+          btn.disabled = false;
+        });
+        delete state.suggestions[(state.session || "default") + "|" + (state.activeTopic || "")];
+      }
+      if (chatVisible()) {
+        appendTimelineRuns();
+        refreshMe();
+        refreshSurveys(state.session);
+      }
       if (state.es) { state.es.close(); state.es = null; }
       if (payload.stopped && payload.ok) {
         setHint("已停止：已搜集的论文按「正常完成」归档，清单已写入。");
@@ -2430,7 +3319,7 @@
         loadResult(state.jobId);
       } else {
         var failure = payload.error || "工作流失败";
-        (MODE_PHASES[state.mode] || MODE_PHASES.deep).forEach(function (id) {
+        (MODE_PHASES[state.jobMode] || MODE_PHASES.deep).forEach(function (id) {
           var card = phaseCards[id];
           if (card && card.dataset.status === "start") {
             setPhase(id, "failed", { problems: [failure] });
@@ -2573,7 +3462,6 @@
     state.result = null;
     state.evidenceList = [];
     state.liveEvidence = 0;
-    state.surveyId = "";
     resetPhases();
     el("stat-tokens").textContent = "—";
     el("stat-steps").textContent = "—";
@@ -2586,22 +3474,29 @@
     el("panel-outline").innerHTML = emptyHtml("等待大纲", "证据收集完成后生成综述大纲。");
     el("panel-evidence").innerHTML = emptyHtml("等待证据", "检索与精读阶段会逐条登记证据卡。");
     el("panel-plan").innerHTML = emptyHtml("等待计划", "规划阶段会给出研究边界与子问题。");
-    downloadEl.hidden = true;
   }
 
-  function startRun() {
+  function startRun(opts) {
+    opts = opts || {};
     if (state.running) return;
     state.stopping = false;
-    var topic = (topicInput.value || "").trim();
+    var topic = (opts.topic || topicInput.value || "").trim();
     if (!topic) {
       setHint("请先填写研究主题", true);
       topicInput.focus();
       return;
     }
+    var llmProblem = localLLMProblem();
+    if (llmProblem) {
+      setHint(llmProblem, true);
+      openSettings();
+      return;
+    }
     var session = (state.session || "default");
     session = session.replace(/[^A-Za-z0-9_.-]/g, "") || "default";
     state.session = session;
-    state.mode = modeSelect.value || "deep";
+    state.mode = opts.mode || modeSelect.value || "deep";
+    var level = opts.level || levelSelect.value || "low";
     if (state.mode === "chat") {
       sendChat(topic);
       return;
@@ -2611,16 +3506,18 @@
 
     clearRunView();
     setRunning(true);
-    showTab("log");
-    setHint("任务已提交，正在连接事件流…");
+    if (!opts.fromSuggestion) showTab("log");
+    setHint(opts.fromSuggestion ? "任务已提交，完成后会出现在时间线。" : "任务已提交，正在连接事件流…");
 
     api("/api/run", {
       method: "POST",
       headers: Object.assign({ "Content-Type": "application/json" }, llmHeaders()),
       body: JSON.stringify({
         topic: topic, session: session, resume: resumeInput.checked,
-        mode: state.mode, level: levelSelect.value || "low",
-        survey_ids: surveyIds
+        mode: state.mode, level: level,
+        survey_ids: surveyIds,
+        timeframe: opts.timeframe || null,
+        ranks: opts.ranks || null
       })
     }).then(function (res) {
       if (!res.ok) {
@@ -2630,16 +3527,17 @@
       }
       state.jobId = res.job.id;
       state.source = "run";
+      trackStart({ mode: state.mode, level: level, topic: topic });
       state.lastTopic = topic;
       state.sessionTitle = res.job.title || state.sessionTitle;
       state.sessionTemporary = false;
       el("run-meta").innerHTML = '<span class="topic">' + esc(state.sessionTitle) +
         '</span><span class="badge">' + esc(MODE_LABEL[state.mode] || state.mode) +
-        '</span><span class="badge">' + esc(levelSelect.value || "low") + "</span>" +
+        '</span><span class="badge">' + esc(level) + "</span>" +
         (surveyIds.length ? '<span class="badge">清单 ' + surveyIds.length + " 份</span>" : "") +
         (res.job.resume ? '<span class="badge">resume</span>' : "") +
         '<span class="badge live">运行中</span>';
-      setHint("运行中，日志会实时刷新。");
+      setHint(opts.fromSuggestion ? "任务已提交，完成后会出现在时间线。" : "运行中，日志会实时刷新。");
       connectEvents(state.jobId, 0);
     }).catch(function (err) {
       setRunning(false);
@@ -2667,7 +3565,6 @@
     el("stat-evidence").textContent = "—";
     el("stat-issues").textContent = "—";
     el("ev-count").textContent = "";
-    downloadEl.hidden = true;
     updateMeta();
   }
 
@@ -2678,7 +3575,6 @@
     state.mode = "deep";
     modeSelect.value = "deep";
     updatePresetHint();
-    state.surveyId = "";
     resetPhases("deep");
     refreshSurveys(session).then(function () {
       api("/api/artifacts?session=" + encodeURIComponent(session)).then(function (res) {
@@ -2746,6 +3642,16 @@
         btn.innerHTML = '<span class="s-name">' + esc(title) +
           (item.temporary ? '<span class="tag-temp">临时</span>' : "") + "</span>" +
           '<span class="s-meta">' + esc(meta.join(" · ") || "空会话") + "</span>";
+        var del = document.createElement("span");
+        del.className = "s-del";
+        del.title = "删除会话";
+        del.setAttribute("role", "button");
+        del.textContent = "×";
+        del.addEventListener("click", function (event) {
+          event.stopPropagation();
+          deleteSession(item.name, title);
+        });
+        btn.querySelector(".s-name").appendChild(del);
         btn.addEventListener("click", function () {
           selectSession(item.name);
         });
@@ -2761,6 +3667,7 @@
         state.sessionTemporary = !!current.temporary;
       }
       markActiveSession(state.session);
+      updateMeta();
     });
   }
 
@@ -2773,6 +3680,49 @@
     }).catch(function () { return null; });
   }
 
+  function deleteSession(name, title) {
+    if (state.running) {
+      setHint("任务运行中，先停止再删除会话。", true);
+      return;
+    }
+    if (!window.confirm("删除会话「" + title + "」及其全部清单与报告？此操作不可恢复。")) {
+      return;
+    }
+    api("/api/session/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: name })
+    }).then(function (res) {
+      if (!res.ok) {
+        setHint(res.error || "删除失败", true);
+        return;
+      }
+      setHint("已删除会话「" + title + "」");
+      if (state.session === name) {
+        var rest = Object.keys(state.sessionMap).filter(function (key) {
+          return key !== name;
+        });
+        state.session = rest[0] || "default";
+        state.sessionTitle = state.session;
+        state.sessionTemporary = false;
+        state.lastTopic = "";
+        topicInput.value = "";
+        autoGrowTopic();
+        renderIdle();
+        if (chatVisible()) {
+          loadTimeline();
+        } else {
+          state.timelineSeq = (state.timelineSeq || 0) + 1;
+          el("chat-messages").innerHTML = "";
+          loadArtifacts(state.session);
+        }
+      }
+      refreshSessions();
+    }).catch(function (err) {
+      setHint("删除失败：" + err.message, true);
+    });
+  }
+
   function selectSession(name) {
     if (state.running) return;
     var previous = state.session;
@@ -2782,8 +3732,9 @@
     state.sessionTitle = info.title || name;
     state.sessionTemporary = !!info.temporary;
     markActiveSession(name);
-    if (modeSelect.value === "chat") {
+    if (chatVisible()) {
       loadTimeline();
+      refreshSurveys(name);
     } else {
       loadArtifacts(name);
     }
@@ -2825,8 +3776,12 @@
     }
     el("level").style.display = "";
     el("resume").parentElement.style.display = "";
-    presetHint.textContent = (MODE_LABEL[mode] || mode) + " · " + level + "：" +
-      (PRESETS[mode + "/" + level] || "");
+    if (mode === "chat") {
+      presetHint.textContent = PRESETS["chat/low"];
+    } else {
+      presetHint.textContent = (MODE_LABEL[mode] || mode) + " · " + level + "：" +
+        (PRESETS[mode + "/" + level] || "");
+    }
     el("survey-field").style.display = mode === "deep" ? "" : "none";
     el("survey-toggle").style.display = mode === "deep" ? "" : "none";
   }
@@ -2876,167 +3831,18 @@
     });
   }
 
-  function applySettingsSummary(res) {
-    state.settings = res;
-    var label = res.model || "未配置模型";
-    (res.profiles || []).some(function (item) {
-      if (item.id === res.active) {
-        label = item.name || item.model;
-        return true;
-      }
-      return false;
-    });
-    el("model-text").textContent = label;
-    modelDisplay.value = res.model || "";
-    el("model-switch").title = (res.model || "") + " · " + (res.base_url || "");
-    renderModelMenu(res);
-  }
-
-  function renderModelMenu(res) {
-    var html = "";
-    (res.profiles || []).forEach(function (item) {
-      html += '<button type="button" class="model-item' +
-        (item.id === res.active ? " active" : "") + '" data-model-id="' + esc(item.id) + '">' +
-        '<span class="mi-name">' + esc(item.name || item.model) + "</span>" +
-        '<span class="mi-meta">' + esc(item.model) +
-        (item.api_key_set ? "" : " · 缺密钥") + "</span></button>";
-    });
-    if (!html) {
-      html = '<div class="model-empty">还没有保存的配置，当前使用 .env（' +
-        esc(res.fallback.model) + "）。</div>";
-    }
-    html += '<button type="button" class="model-item manage" data-model-manage="1">管理模型配置…</button>';
-    el("model-menu").innerHTML = html;
-  }
-
-  function refreshSettings() {
-    return api("/api/settings").then(function (res) {
-      if (res.ok) applySettingsSummary(res);
-    });
-  }
-
-  function postSettings(payload) {
-    return api("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-  }
-
-  function setActiveProfile(id) {
-    return postSettings({ action: "activate", id: id }).then(function (res) {
-      if (!res.ok) {
-        setHint(res.error || "切换失败", true);
-        return;
-      }
-      applySettingsSummary(res);
-      el("model-menu").hidden = true;
-      setHint("已切换到「" + res.model + "」配置。");
-    });
-  }
-
-  function renderProfileList(res) {
-    var html = "";
-    (res.profiles || []).forEach(function (item) {
-      var active = item.id === res.active;
-      html += '<div class="profile-row' + (active ? " active" : "") + '">' +
-        '<button type="button" class="profile-main" data-use="' + esc(item.id) + '">' +
-        '<span class="pf-name">' + esc(item.name || item.model) + "</span>" +
-        '<span class="pf-meta">' + esc(item.model) + " · " + esc(item.base_url) +
-        " · " + esc(item.api_key_set ? (item.api_key_hint || "已配置") : "无密钥") +
-        "</span></button>" +
-        (active ? '<span class="badge live">当前</span>' : "") +
-        '<button type="button" class="ghost-btn" data-edit="' + esc(item.id) + '">编辑</button>' +
-        '<button type="button" class="ghost-btn danger" data-del="' + esc(item.id) + '">删除</button>' +
-        "</div>";
-    });
-    if (!html) {
-      html = '<div class="empty-mini">还没有保存的配置；点「新增配置」创建，或继续使用 .env。</div>';
-    }
-    if (!res.active && res.fallback) {
-      html += '<div class="profile-row fallback"><span class="profile-main">' +
-        '<span class="pf-name">.env 配置</span><span class="pf-meta">' +
-        esc(res.fallback.model) + " · " + esc(res.fallback.base_url) + " · " +
-        esc(res.fallback.api_key_hint || "无密钥") + "</span></span>" +
-        '<span class="badge">兜底</span></div>';
-    }
-    el("profile-list").innerHTML = html;
-  }
-
-  function loadSettingsIntoModal() {
-    el("set-hint").textContent = "读取配置中…";
-    return api("/api/settings").then(function (res) {
-      if (!res.ok) {
-        el("set-hint").textContent = res.error || "读取配置失败";
-        return;
-      }
-      applySettingsSummary(res);
-      renderProfileList(res);
-      el("set-hint").textContent = "保存在 " + res.settings_file + "；切换后下一次调研生效。";
-    });
+  function renderLocalModel() {
+    var cfg = localLLM();
+    modelDisplay.value = cfg.model || "未配置";
   }
 
   function openSettings() {
     el("settings-modal").hidden = false;
-    el("profile-form").hidden = true;
     loadLocalKey();
-    loadSettingsIntoModal();
   }
 
   function closeSettings() {
     el("settings-modal").hidden = true;
-  }
-
-  function showProfileForm(profile) {
-    var editing = profile && profile.id ? profile.id : null;
-    state.editingProfile = editing;
-    el("profile-form").hidden = false;
-    el("pf-name").value = profile ? (profile.name || "") : "";
-    el("pf-base").value = profile
-      ? (profile.base_url || "")
-      : ((state.settings && state.settings.fallback &&
-          state.settings.fallback.base_url) || "");
-    el("pf-model").value = profile ? (profile.model || "") : "";
-    el("pf-key").value = "";
-    el("pf-key").placeholder = editing
-      ? "留空表示不修改现有密钥"
-      : "留空则复用 .env 里的密钥";
-    el("pf-hint").textContent = editing
-      ? "正在编辑「" + (profile.name || profile.model) + "」：API Key 留空保持不变。"
-      : "API Key 留空会复用 .env 里的密钥；新增后自动切换到这套配置。";
-    el("pf-name").focus();
-  }
-
-  function saveProfile() {
-    var saveBtn = el("pf-save");
-    var editing = state.editingProfile;
-    saveBtn.disabled = true;
-    saveBtn.textContent = "保存中…";
-    var payload = {
-      action: editing ? "update" : "create",
-      name: el("pf-name").value.trim(),
-      base_url: el("pf-base").value.trim(),
-      api_key: el("pf-key").value.trim(),
-      model: el("pf-model").value.trim()
-    };
-    if (editing) payload.id = editing;
-    postSettings(payload).then(function (res) {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "保存";
-      if (!res.ok) {
-        el("pf-hint").textContent = res.error || "保存失败";
-        return;
-      }
-      state.editingProfile = null;
-      el("profile-form").hidden = true;
-      applySettingsSummary(res);
-      renderProfileList(res);
-      setHint(editing ? "模型配置已更新。" : "模型配置已保存并切换。");
-    }).catch(function (err) {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "保存";
-      el("pf-hint").textContent = "保存失败：" + err.message;
-    });
   }
 
   function init() {
@@ -3048,75 +3854,20 @@
     });
     el("settings-btn").addEventListener("click", openSettings);
     el("settings-close").addEventListener("click", closeSettings);
-    el("login-btn").addEventListener("click", doLogin);
-    el("login-token").addEventListener("keydown", function (event) {
-      if (event.key === "Enter") doLogin();
+    el("login-btn").addEventListener("click", submitLogin);
+    el("login-switch").addEventListener("click", function () {
+      setLoginMode(loginMode === "register" ? "login" : "register");
+    });
+    ["login-pass", "login-pass2", "login-invite"].forEach(function (id) {
+      el(id).addEventListener("keydown", function (event) {
+        if (event.key === "Enter") submitLogin();
+      });
     });
     el("logout-btn").addEventListener("click", logout);
     el("local-save").addEventListener("click", saveLocalKey);
     el("local-clear").addEventListener("click", clearLocalKey);
     el("settings-modal").addEventListener("click", function (event) {
       if (event.target === this) closeSettings();
-    });
-    el("profile-add").addEventListener("click", function () {
-      showProfileForm(null);
-    });
-    el("pf-cancel").addEventListener("click", function () {
-      state.editingProfile = null;
-      el("profile-form").hidden = true;
-    });
-    el("pf-save").addEventListener("click", saveProfile);
-    el("profile-list").addEventListener("click", function (event) {
-      var edit = event.target.closest("[data-edit]");
-      if (edit) {
-        var target = ((state.settings && state.settings.profiles) || []).filter(function (item) {
-          return item.id === edit.dataset.edit;
-        })[0];
-        if (target) showProfileForm(target);
-        return;
-      }
-      var del = event.target.closest("[data-del]");
-      if (del) {
-        if (!window.confirm("删除这份模型配置？")) return;
-        postSettings({ action: "delete", id: del.dataset.del }).then(function (res) {
-          if (!res.ok) {
-            setHint(res.error || "删除失败", true);
-            return;
-          }
-          applySettingsSummary(res);
-          renderProfileList(res);
-          setHint("配置已删除。");
-        });
-        return;
-      }
-      var use = event.target.closest("[data-use]");
-      if (use) {
-        setActiveProfile(use.dataset.use).then(function () {
-          loadSettingsIntoModal();
-        });
-      }
-    });
-    el("model-switch").addEventListener("click", function (event) {
-      event.stopPropagation();
-      var menu = el("model-menu");
-      if (menu.hidden && !state.settings) {
-        refreshSettings().then(function () { menu.hidden = false; });
-        return;
-      }
-      menu.hidden = !menu.hidden;
-    });
-    el("model-menu").addEventListener("click", function (event) {
-      var manage = event.target.closest("[data-model-manage]");
-      if (manage) {
-        el("model-menu").hidden = true;
-        openSettings();
-        return;
-      }
-      var item = event.target.closest("[data-model-id]");
-      if (item) setActiveProfile(item.dataset.modelId);
-    });
-    document.addEventListener("click", function (event) {
-      if (!event.target.closest(".model-switch")) el("model-menu").hidden = true;
     });
     el("new-btn").addEventListener("click", newRun);
     el("survey-toggle").addEventListener("click", function () {
@@ -3125,15 +3876,31 @@
       this.classList.toggle("on", open);
       if (open) renderSurveyPicker();
     });
-    el("nav-survey").addEventListener("click", function () { showTab("survey"); });
+    el("nav-survey").addEventListener("click", openDrawer);
+    bindDrawer();
 
     renderExamples();
     renderIdle();
+    try {
+      var savedMode = localStorage.getItem("litagent-mode");
+      if (savedMode && MODE_LABEL[savedMode]) {
+        state.mode = savedMode;
+        modeSelect.value = savedMode;
+      }
+    } catch (err) {}
     updatePresetHint();
+    if (state.mode !== "chat") {
+      renderSurveyPicker();
+      buildPhases(state.mode);
+    }
     syncModeView();
     autoGrowTopic();
+    setInterval(updateCurrentLine, 1000);
     modeSelect.addEventListener("change", function () {
       state.mode = modeSelect.value;
+      try {
+        localStorage.setItem("litagent-mode", state.mode);
+      } catch (err) {}
       updatePresetHint();
       syncModeView();
       if (state.mode !== "chat") {
@@ -3159,7 +3926,10 @@
     });
     el("panel-survey").addEventListener("click", function (event) {
       var button = event.target.closest("[data-survey-toggle]");
-      if (button) toggleSurvey(button.dataset.surveyToggle);
+      if (button) toggleSurvey(button.dataset.surveyToggle, el("panel-survey"));
+    });
+    el("chat-messages").addEventListener("click", function (event) {
+      if (event.target.closest(".js-open-list")) openDrawer();
     });
     sessionList.addEventListener("change", function () {
       if (!sessionList.value) return;
@@ -3197,11 +3967,10 @@
     function bootStatus() {
     api("/api/status").then(function (status) {
       if (!status.ok) {
-        el("model-text").textContent = "服务异常";
+        setHint("服务异常", true);
         return;
       }
-      el("model-text").textContent = status.model || "未配置模型";
-      modelDisplay.value = status.model || "";
+      renderLocalModel();
 
       if (status.job) {
         state.session = status.job.session || "default";
@@ -3214,7 +3983,6 @@
       }
 
       refreshSurveys(state.session);
-      refreshSettings();
       refreshSessions().then(function () {
         if (status.job && !status.job.done) {
           state.jobId = status.job.id;
@@ -3224,6 +3992,8 @@
           Object.keys(status.job.stages).forEach(function (key) {
             setPhase(key, status.job.stages[key], {});
           });
+          state.trackAnchor = null;
+          trackStart(status.job);
           setHint("检测到正在运行的任务，已重新接入事件流。");
           showTab("log");
           connectEvents(status.job.id, 0);
@@ -3245,12 +4015,14 @@
           } else {
             loadResult(status.job.id);
           }
+        } else if (chatVisible()) {
+          loadTimeline();
         } else {
           loadArtifacts(state.session);
         }
       });
     }).catch(function () {
-      el("model-text").textContent = "无法连接服务";
+      setHint("无法连接服务", true);
     });
     }
   }

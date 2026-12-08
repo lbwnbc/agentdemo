@@ -186,7 +186,15 @@ def load_survey_papers(survey_ids, target_min=None, root=None):
     return papers, provenance
 
 
-def run_survey(client, registry, spec, on_event=None, on_phase=None, should_stop=None):
+def run_survey(
+    client,
+    registry,
+    spec,
+    on_event=None,
+    on_phase=None,
+    should_stop=None,
+    on_progress=None,
+):
     """执行仅搜集流程，返回带 survey 字段的 WorkflowResult。
 
     用户手动停止时：已经检索到的论文按「正常完成」归档（status=done，
@@ -243,12 +251,18 @@ def run_survey(client, registry, spec, on_event=None, on_phase=None, should_stop
     # 2) 检索 + 逐级放宽（纯代码，不消耗模型额度）
     _phase(on_phase, "collect", "start", queries=len(queries))
     window = spec.timeframe or parse_timeframe(spec.topic)
+    rank_ranks = (
+        spec.ranks.ranks
+        if spec.ranks is not None and spec.ranks.explicit
+        else None
+    )
     papers, provenance = run_ladder(
         query_groups,
         spec.target_min,
         spec.target_max,
         should_stop=should_stop,
-        keep=window.keep,
+        keep=lambda paper: window.keep(paper, ranks=rank_ranks),
+        on_progress=on_progress,
     )
     stopped = bool(provenance.get("stopped"))
     if stopped and not papers:

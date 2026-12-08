@@ -29,6 +29,9 @@ class LLMResponse:
 class LLMClient(ABC):
     """所有 provider 适配器需要实现的最小接口。"""
 
+    # 是否支持 chat(..., on_delta=...) 的流式回调
+    supports_streaming = False
+
     @abstractmethod
     def chat(self, messages, tools=None) -> LLMResponse:
         raise NotImplementedError

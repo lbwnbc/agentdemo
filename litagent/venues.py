@@ -7,10 +7,12 @@ arXiv 的 Atom API 不提供 venue 等级，只能从 journal_ref / doi / commen
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 RECENT_DAYS = 183
 ELIGIBLE_RANKS = ("A", "B")
+VALID_RANKS = ("A", "B", "C")
 AB_RECENT_YEARS = 5
 _YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 ACCEPTED_RE = re.compile(
@@ -207,24 +209,57 @@ def _venue_year(paper):
     return None
 
 
-def keep_candidate(paper, window=None, now=None):
+@dataclass(frozen=True)
+class RankScope:
+    """候选论文的会议等级范围；explicit=True 表示用户明确指定了等级。"""
+
+    ranks: tuple = ELIGIBLE_RANKS
+    label: str = "A/B 会（默认）"
+    explicit: bool = False
+
+
+def default_rank_scope():
+    """用户没有提等级要求时的默认：A/B 会 + 近半年预印本。"""
+    return RankScope(ELIGIBLE_RANKS, "A/B 会（默认）", False)
+
+
+def rank_scope_from_values(values):
+    """把模型/前端给的等级列表校验成 RankScope；空或非法返回 None。"""
+    if isinstance(values, str):
+        values = [values]
+    picked = []
+    for raw in values or []:
+        rank = str(raw or "").strip().upper()
+        if rank in VALID_RANKS and rank not in picked:
+            picked.append(rank)
+    if not picked:
+        return None
+    picked.sort()
+    return RankScope(tuple(picked), "仅 {} 会".format("、".join(picked)), True)
+
+
+def keep_candidate(paper, window=None, now=None, ranks=None):
     """当前覆盖规则：CCF A/B 会论文，或近半年有更新且尚未正式发表的预印本。
 
     - 两条准入条件相互独立：A/B 会论文不受半年限制，预印本不看会议等级；
     - window 为用户显式指定的时间范围（date 起止），对两条条件同时生效；
+    - ranks 为用户显式指定的会议等级（如 ("A",)）；指定后只收这些等级，
+      不再收预印本，避免「只要 A 会」时混入未发表预印本；
     - 未指定 window 时，A/B 会论文按近 AB_RECENT_YEARS 年判断，预印本按近
       RECENT_DAYS 天判断；
     - 已发表但不在 CCF A/B 名单、以及“已录用但未见刊”的论文都排除。
     """
     now = now or datetime.now()
     today = now.date()
+    allowed = tuple(ranks) if ranks else ELIGIBLE_RANKS
+    explicit_ranks = bool(ranks)
 
     def covered(day):
         if window is None:
             return True
         return window.start <= day <= window.end
 
-    if paper.get("venue_rank") in ELIGIBLE_RANKS:
+    if paper.get("venue_rank") in allowed:
         year = _venue_year(paper)
         if year is not None:
             day = date(year, 1, 1)
@@ -237,6 +272,10 @@ def keep_candidate(paper, window=None, now=None):
         if window is None:
             return today - timedelta(days=365 * AB_RECENT_YEARS) <= day <= today
         return covered(day)
+
+    if explicit_ranks:
+        # 用户指定了等级：只收指定等级的正式论文，不再放宽到预印本
+        return False
 
     if paper.get("pub_status") != "preprint":
         return False
@@ -255,7 +294,7 @@ def rank_label(paper):
     if rank and paper.get("venue"):
         return "{} · {}".format(rank, paper["venue"])
     if paper.get("is_recent"):
-        return "近 6 月"
+        return "未正式发表"
     return "-"
 
 

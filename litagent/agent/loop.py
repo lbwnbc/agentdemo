@@ -38,6 +38,7 @@ def run_loop(
     compact_threshold=None,
     compactor=None,
     max_tool_calls=None,
+    on_delta=None,
 ):
     """从当前消息开始跑循环；messages 会被就地追加。"""
     return _run(
@@ -53,6 +54,7 @@ def run_loop(
         compact_threshold=compact_threshold,
         compactor=compactor,
         max_tool_calls=max_tool_calls,
+        on_delta=on_delta,
     )
 
 
@@ -68,6 +70,7 @@ def run_loop_continue(
     compact_threshold=None,
     compactor=None,
     max_tool_calls=None,
+    on_delta=None,
 ):
     """续跑：先执行最后一条 assistant 消息里未完成的工具调用，再继续循环。"""
     return _run(
@@ -83,6 +86,7 @@ def run_loop_continue(
         compact_threshold=compact_threshold,
         compactor=compactor,
         max_tool_calls=max_tool_calls,
+        on_delta=on_delta,
     )
 
 
@@ -108,6 +112,7 @@ def _run(
     compact_threshold=None,
     compactor=None,
     max_tool_calls=None,
+    on_delta=None,
 ):
     usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     steps = 0
@@ -166,7 +171,10 @@ def _run(
 
         _emit(on_event, AgentEvent.TURN_START, step=steps)
 
-        response = client.chat(messages, tools=registry.specs())
+        if on_delta is not None and getattr(client, "supports_streaming", False):
+            response = client.chat(messages, tools=registry.specs(), on_delta=on_delta)
+        else:
+            response = client.chat(messages, tools=registry.specs())
         last_prompt_tokens = response.usage.get("prompt_tokens", 0)
         for key in usage_total:
             usage_total[key] += response.usage.get(key, 0)

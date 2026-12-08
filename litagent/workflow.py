@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from litagent.agent import run_loop
@@ -30,7 +30,7 @@ from litagent.tools.workflow_tools import (
     build_plan_tool,
     build_report_tool,
 )
-from litagent.timeframe import parse_timeframe
+from litagent.timeframe import extract_scope
 from litagent.venues import appendix_markdown
 from litagent.workspace import session_dir
 
@@ -499,6 +499,7 @@ def run_workflow(
     on_phase=None,
     resume=False,
     should_stop=None,
+    on_progress=None,
 ):
     """执行一次完整的三阶段调研，产物写入 workspace/<session>/workflow/。
 
@@ -510,6 +511,15 @@ def run_workflow(
     """
     if not isinstance(spec, RunSpec):
         spec = resolve(spec)
+    # 时间范围与会议等级优先用建议卡片里模型判断的结果；缺失的才在这里
+    # 用一次模型调用补齐（正则/默认等级兜底），避免「2024 年至今」被误判。
+    if spec.timeframe is None or spec.ranks is None:
+        scope = extract_scope(client, spec.topic)
+        spec = replace(
+            spec,
+            timeframe=spec.timeframe or scope.timeframe,
+            ranks=spec.ranks or scope.ranks,
+        )
     if spec.mode == "survey":
         from litagent.survey import run_survey
 
@@ -520,6 +530,7 @@ def run_workflow(
             on_event=on_event,
             on_phase=on_phase,
             should_stop=should_stop,
+            on_progress=on_progress,
         )
     on_phase = _phase_with_meta(on_phase, spec)
 
@@ -635,13 +646,19 @@ def run_workflow(
             if candidates:
                 provenance = {"status": "resumed", "count": len(candidates)}
             else:
-                window = spec.timeframe or parse_timeframe(topic)
+                window = spec.timeframe
+                rank_ranks = (
+                    spec.ranks.ranks
+                    if spec.ranks is not None and spec.ranks.explicit
+                    else None
+                )
                 candidates, provenance = run_ladder(
                     plan_query_groups(store.plan),
                     spec.target_min,
                     spec.target_max,
                     should_stop=should_stop,
-                    keep=window.keep,
+                    keep=lambda paper: window.keep(paper, ranks=rank_ranks),
+                    on_progress=on_progress,
                 )
                 if provenance.get("stopped"):
                     _phase(on_phase, "collect", "stopped")

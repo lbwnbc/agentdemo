@@ -10,7 +10,6 @@ from urllib.parse import urlparse
 
 import requests
 
-from litagent.net import proxy_map
 from litagent.tools.base import Tool
 from litagent.workspace import session_dir
 
@@ -67,7 +66,6 @@ def fetch_pdf(arxiv_id, pdf_url=None, force=False):
             url,
             headers={"User-Agent": USER_AGENT},
             timeout=60,
-            proxies=proxy_map(url),
         )
     except requests.RequestException as exc:
         raise ValueError("下载失败: {}".format(exc))

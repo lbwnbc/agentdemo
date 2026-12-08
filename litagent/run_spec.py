@@ -8,7 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from litagent.timeframe import TimeFrame, parse_timeframe
+from litagent.timeframe import TimeFrame
+from litagent.venues import RankScope
 
 MODES = ("survey", "deep")
 LEVELS = ("low", "mid", "high")
@@ -43,6 +44,7 @@ class RunSpec:
     max_turns: int = 10
     survey_ids: tuple = ()
     timeframe: Optional[TimeFrame] = None
+    ranks: Optional[RankScope] = None
 
     @property
     def label(self):
@@ -59,6 +61,8 @@ class RunSpec:
             scope = "{}；只归集元数据，不精读全文".format(scope)
         if self.timeframe is not None:
             scope = "{}；时间范围 {}".format(scope, self.timeframe.describe())
+        if self.ranks is not None:
+            scope = "{}；会议等级 {}".format(scope, self.ranks.label)
         return scope
 
 
@@ -73,8 +77,12 @@ def preset(mode, level):
     return PRESETS[key]
 
 
-def resolve(topic, mode="deep", level="low", survey_ids=None):
-    """把主题、模式、档位解析成 RunSpec；survey_ids 为导入的清单（第 13 步）。"""
+def resolve(topic, mode="deep", level="low", survey_ids=None, timeframe=None, ranks=None):
+    """把主题、模式、档位解析成 RunSpec；survey_ids 为导入的清单（第 13 步）。
+
+    timeframe / ranks 由调用方给出（建议卡片里模型判断的结果）；为 None 时
+    交给 run_workflow 用模型一次性提取，模型不可用时用正则与默认等级兜底。
+    """
     topic = " ".join(str(topic or "").split())
     if not topic:
         raise ValueError("研究主题不能为空")
@@ -97,5 +105,6 @@ def resolve(topic, mode="deep", level="low", survey_ids=None):
         read_k=read_k,
         max_turns=COLLECT_TURNS[mode][level],
         survey_ids=ids,
-        timeframe=parse_timeframe(topic),
+        timeframe=timeframe,
+        ranks=ranks,
     )

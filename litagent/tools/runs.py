@@ -49,7 +49,10 @@ def read_run_artifact(run_id, name, max_chars=4000):
         return {"status": "error", "message": "name 只能是 {}".format("、".join(ARTIFACTS))}
     path = run_dir(run_id) / "workflow" / ARTIFACTS[name]
     if not path.exists():
-        return {"status": "error", "message": "产物不存在：{}".format(name)}
+        return {
+            "status": "error",
+            "message": "产物不存在：{}（survey 任务没有 report/evidence；清单复用请用 propose_run 的 survey_ids）".format(name),
+        }
     max_chars = max(500, min(int(max_chars or 4000), 8000))
     text = path.read_text(encoding="utf-8", errors="replace")
     truncated = len(text) > max_chars
@@ -70,7 +73,10 @@ def _session():
 
 LIST_RUNS_TOOL = Tool(
     name="list_runs",
-    description="列出当前会话里已经完成的调研任务（survey/deep），返回 run_id 与摘要。",
+    description=(
+        "列出当前会话里已经完成的调研任务（survey/deep），返回 run_id 与摘要。"
+        "survey 任务没有 report/evidence 等产物；要复用清单请用 propose_run 的 survey_ids。"
+    ),
     parameters={"type": "object", "properties": {}},
     handler=list_runs,
     max_output_chars=4000,
