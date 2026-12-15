@@ -31,8 +31,6 @@ from litagent.context import safe_name
 
 COOKIE_NAME = "litagent_auth"
 COOKIE_MAX_AGE = 30 * 24 * 3600
-DEFAULT_TASK_FREE = 3
-DEFAULT_CHAT_FREE = 5
 PASSWORD_ITERATIONS = 160000
 PASSWORD_MIN = 8
 PASSWORD_MAX = 128
@@ -52,13 +50,6 @@ def users_file():
         )
     )
     return path
-
-
-def default_quotas():
-    return {
-        "daily_task": int(os.environ.get("LITAGENT_DAILY_TASK_FREE", DEFAULT_TASK_FREE)),
-        "daily_chat": int(os.environ.get("LITAGENT_DAILY_CHAT_FREE", DEFAULT_CHAT_FREE)),
-    }
 
 
 def hash_token(token):
@@ -164,8 +155,6 @@ def _new_user(name, password, admin=False):
         "admin": bool(admin),
         "enabled": True,
         "sessions": [],
-        "daily_task": default_quotas()["daily_task"],
-        "daily_chat": default_quotas()["daily_chat"],
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
 
@@ -377,7 +366,8 @@ def set_password(name, password=None):
     return password
 
 
-def update_quota(name, daily_task=None, daily_chat=None, enabled=None):
+def set_enabled(name, enabled):
+    """启用或停用账号；停用后已有登录与后续校验全部失效。"""
     with _lock:
         data = _load()
         target = next(
@@ -386,12 +376,7 @@ def update_quota(name, daily_task=None, daily_chat=None, enabled=None):
         )
         if target is None:
             raise ValueError("用户不存在：{}".format(name))
-        if daily_task is not None:
-            target["daily_task"] = int(daily_task)
-        if daily_chat is not None:
-            target["daily_chat"] = int(daily_chat)
-        if enabled is not None:
-            target["enabled"] = bool(enabled)
+        target["enabled"] = bool(enabled)
         _save(data)
         return target
 
@@ -521,11 +506,9 @@ def _main():
     logout = sub.add_parser("logout", help="让该用户所有登录失效")
     logout.add_argument("name")
 
-    quota = sub.add_parser("quota", help="调整每日额度/启停（额度已不生效）")
-    quota.add_argument("name")
-    quota.add_argument("--task", type=int, default=None)
-    quota.add_argument("--chat", type=int, default=None)
-    quota.add_argument("--enable", choices=("on", "off"), default=None)
+    enable = sub.add_parser("enable", help="启用或停用账号")
+    enable.add_argument("name")
+    enable.add_argument("state", choices=("on", "off"))
 
     remove = sub.add_parser("remove", help="删除用户")
     remove.add_argument("name")
@@ -555,11 +538,8 @@ def _main():
     elif args.command == "logout":
         revoke_sessions(args.name)
         print("已让 {} 的所有登录失效".format(args.name))
-    elif args.command == "quota":
-        enabled = None if args.enable is None else args.enable == "on"
-        record = update_quota(
-            args.name, daily_task=args.task, daily_chat=args.chat, enabled=enabled
-        )
+    elif args.command == "enable":
+        record = set_enabled(args.name, args.state == "on")
         print(json.dumps(record, ensure_ascii=False, indent=2))
     elif args.command == "remove":
         remove_user(args.name)

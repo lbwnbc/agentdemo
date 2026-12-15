@@ -1373,6 +1373,7 @@
 
   function applyMe(res) {
     var user = res.user || {};
+    state.user = user.name || "";
     el("user-chip").hidden = false;
     el("logout-btn").hidden = false;
     el("user-chip").textContent = (user.name || "") + (user.admin ? " · 管理员" : "");
@@ -1481,6 +1482,11 @@
   }
 
   function logout() {
+    // 登出即清除本机保存的密钥，避免同一浏览器换账号后沿用上一个人的 Key
+    try {
+      localStorage.removeItem(llmStorageKey());
+      localStorage.removeItem("litagent-llm");
+    } catch (err) {}
     api("/api/logout", { method: "POST", body: "{}" }).then(function () {
       location.reload();
     });
@@ -1492,10 +1498,13 @@
     });
   }
 
-  /* ---------- 自有 API Key（仅浏览器本地） ---------- */
+  /* ---------- 自有 API Key（仅浏览器本地，按用户分键） ---------- */
+  function llmStorageKey() {
+    return "litagent-llm:" + (state.user || "");
+  }
   function localLLM() {
     try {
-      return JSON.parse(localStorage.getItem("litagent-llm") || "{}") || {};
+      return JSON.parse(localStorage.getItem(llmStorageKey()) || "{}") || {};
     } catch (err) {
       return {};
     }
@@ -1547,12 +1556,12 @@
       el("local-hint").textContent = problem;
       return;
     }
-    try { localStorage.setItem("litagent-llm", JSON.stringify(cfg)); } catch (err) {}
+    try { localStorage.setItem(llmStorageKey(), JSON.stringify(cfg)); } catch (err) {}
     el("local-hint").textContent = "已保存到本浏览器，仅本机生效";
     renderLocalModel();
   }
   function clearLocalKey() {
-    try { localStorage.removeItem("litagent-llm"); } catch (err) {}
+    try { localStorage.removeItem(llmStorageKey()); } catch (err) {}
     loadLocalKey();
     el("local-hint").textContent = "已清除";
     renderLocalModel();
@@ -1802,6 +1811,28 @@
 
   function trackProgress(p) {
     if (p.event === "level") return; // 级别已写在每一行开头，不再单独占一行
+    if (p.event === "publish_check_start") {
+      trackCurrent("OpenAlex 核验中：0/" + (p.total || 0) + " 篇");
+      return;
+    }
+    if (p.event === "publish_check_item") {
+      trackCurrent(
+        "OpenAlex 核验 " + (p.index || 0) + "/" + (p.total || 0) + " 篇：" +
+          (p.matched ? "已匹配" : "未匹配") +
+          " · 保留 " + (p.kept || 0) + " 篇"
+      );
+      return;
+    }
+    if (p.event === "publish_check_done") {
+      clearCurrentLine();
+      trackLine(
+        "publish_check",
+        "发表核验完成：OpenAlex 匹配 " + (p.openalex_matched || 0) +
+          " 篇 · comment 待确认 " + (p.starred || 0) + " 篇（*）· 剔除 " +
+          (p.dropped || 0) + " 篇"
+      );
+      return;
+    }
     var node = levelLine(p.level);
     var tag = levelTag(p);
     var head = tag + "「" + shortQuery(p.query) + "」";
@@ -2175,6 +2206,9 @@
       }
     } else if (ev.kind === "error") {
       appendChatBubble("error", ev.message || "出错了");
+      // 服务端已判定失败：立即断开连接，避免界面一直停在运行态
+      state.chatFailed = true;
+      if (state.chatAbort) state.chatAbort.abort();
     } else if (ev.kind === "done") {
       var labels = {
         completed: "完成", tool_budget: "工具调用已达上限，可回复「继续」",
@@ -2226,6 +2260,11 @@
     state.source = "chat";
     state.running = true;
     setRunning(true);
+    // 自由对话没有后台任务，用 AbortController 提供可中断能力；
+    // 浏览器不支持时降级为 null，靠空闲看门狗兜底解锁。
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    state.chatAbort = ctrl;
+    state.chatFailed = false;
     topicInput.value = "";
     appendChatBubble("user", text);
     var bubble = appendChatBubble("assistant", "");
@@ -2233,6 +2272,21 @@
       { "Content-Type": "application/json", "X-LitAgent": "1" },
       llmHeaders()
     );
+    // 超过 120 秒没有任何数据就认为链路已死，主动断开并解锁输入。
+    var stalled = false;
+    var watchdog = null;
+    function armWatchdog() {
+      if (watchdog) clearTimeout(watchdog);
+      watchdog = setTimeout(function () {
+        stalled = true;
+        if (ctrl) ctrl.abort();
+      }, 120000);
+    }
+    function disarmWatchdog() {
+      if (watchdog) clearTimeout(watchdog);
+      watchdog = null;
+    }
+    armWatchdog();
 
     ensureChatSession().then(function (session) {
       state.session = session;
@@ -2240,6 +2294,7 @@
         method: "POST",
         headers: headers,
         credentials: "same-origin",
+        signal: ctrl ? ctrl.signal : undefined,
         body: JSON.stringify({ session: state.session, message: text })
       }).then(function (res) {
         if (!res.ok) {
@@ -2254,6 +2309,7 @@
         function pump() {
           return reader.read().then(function (chunk) {
             if (chunk.done) return;
+            armWatchdog();
             pending += decoder.decode(chunk.value, { stream: true });
             var parts = pending.split("\n\n");
             pending = parts.pop();
@@ -2271,8 +2327,19 @@
         return pump();
       });
     }).catch(function (err) {
+      if (err && err.name === "AbortError") {
+        if (stalled) {
+          appendChatBubble("error", "连接超时，已中断本次回复");
+        } else if (!state.chatFailed) {
+          appendChatBubble("system", "已停止本次回复");
+        }
+        return;
+      }
       appendChatBubble("error", err.message);
     }).then(function () {
+      disarmWatchdog();
+      state.chatAbort = null;
+      state.chatFailed = false;
       state.running = false;
       setRunning(false);
       refreshMe();
@@ -2606,9 +2673,15 @@
 
   function venueBadgeHtml(item) {
     var rank = item.venue_rank;
+    var star = item.pub_starred ? "*" : "";
     if (rank) {
       return '<span class="badge rank-' + rank.toLowerCase() + '">' + esc(rank) +
-        (item.venue ? " · " + esc(item.venue) : "") + "</span>";
+        (item.venue ? " · " + esc(item.venue) + star : "") +
+        (item.venue_track ? " · " + esc(item.venue_track) : "") + "</span>";
+    }
+    if (item.venue && (item.pub_verified || item.pub_starred || item.pub_status === "published")) {
+      return '<span class="badge' + (item.pub_starred ? " recent" : "") + '">' +
+        esc(item.venue) + star + "</span>";
     }
     if (item.is_recent) return '<span class="badge recent">未正式发表</span>';
     return "";
@@ -2741,6 +2814,12 @@
         '<span class="title">' + esc(labels[item.survey_id]) + "</span>" +
         '<span class="badge">survey/' + esc(item.level || "-") + "</span>" +
         '<span class="badge">' + esc(item.count) + " 篇</span>" +
+        (item.raw_count && item.raw_count !== item.count
+          ? '<span class="badge">核验剔除 ' + esc(item.raw_count - item.count) + " 篇</span>"
+          : "") +
+        (item.publish_check && item.publish_check.starred
+          ? '<span class="badge partial">待确认 ' + esc(item.publish_check.starred) + "*</span>"
+          : "") +
         (partial
           ? '<span class="badge partial">partial · 缺 ' + esc(item.shortfall) + "</span>"
           : '<span class="badge">done</span>') +
@@ -2870,23 +2949,19 @@
           '" target="_blank" rel="noopener">' + title + "</a>"
         : title;
       var venue = venueBadgeHtml(paper) || '<span class="muted">-</span>';
-      var status = paper.pub_status
-        ? '<span class="badge">' + esc(STATUS_TEXT[paper.pub_status] || paper.pub_status) + "</span>"
-        : '<span class="muted">-</span>';
       return "<tr>" +
         '<td class="num">' + esc(paper.rank || index + 1) + "</td>" +
         '<td class="num">' + esc(paper.year || "-") + "</td>" +
         '<td class="num">' + esc(paper.arxiv_id || "-") + "</td>" +
         '<td class="title">' + link + "</td>" +
         "<td>" + venue + "</td>" +
-        "<td>" + status + "</td>" +
         '<td class="num">' + esc(paper.query_level || "-") + "</td>" +
         '<td class="num">' + esc((paper.matched_queries || []).length) + "</td>" +
         "</tr>";
     }).join("");
     return '<div class="survey-table-wrap"><table class="survey-table">' +
       "<thead><tr><th>#</th><th>年份</th><th>arXiv</th><th>标题</th>" +
-      "<th>发表处</th><th>状态</th><th>检索</th><th>命中</th></tr></thead>" +
+      "<th>发表处</th><th>检索</th><th>命中</th></tr></thead>" +
       "<tbody>" + rows + "</tbody></table></div>";
   }
 
@@ -2895,6 +2970,7 @@
     var href = "/api/file?session=" + encodeURIComponent(state.session) +
       "&name=survey&id=" + encodeURIComponent(survey.survey_id);
     var partial = survey.status === "partial";
+    var starred = (papers || []).some(function (paper) { return paper.pub_starred; });
     var range = survey.target_min
       ? (survey.target_max
           ? "目标 " + survey.target_min + "–" + survey.target_max + " 篇"
@@ -2904,6 +2980,10 @@
       '<span class="badge">' + esc(survey.survey_id) + "</span>" +
       '<span class="badge">survey/' + esc(survey.level || "-") + "</span>" +
       '<span class="badge">' + esc(papers.length) + " 篇</span>" +
+      (survey.publish_check
+        ? '<span class="badge">OpenAlex ' + esc(survey.publish_check.openalex_matched || 0) +
+          " / 待确认 " + esc(survey.publish_check.starred || 0) + "*</span>"
+        : "") +
       (survey.filtered ? '<span class="badge">已过滤 ' + esc(survey.filtered) + " 篇</span>" : "") +
       (range ? '<span class="badge">' + esc(range) + "</span>" : "") +
       (partial ? '<span class="badge partial">partial</span>' : '<span class="badge">done</span>') +
@@ -2922,6 +3002,11 @@
             shortfall: survey.shortfall,
             survey_ids: []
           }, "survey")
+        : "") +
+      (starred
+        ? '<div class="field-hint" style="padding:8px 12px 0;">' +
+          "* 表示 comment 显示已发表/已录用，但 OpenAlex 未检索到对应记录，状态待确认。" +
+          "</div>"
         : "") +
       renderSurveyTable(papers, sortMode);
   }
@@ -3405,7 +3490,19 @@
 
   /* ---------- 运行 ---------- */
   function stopRun() {
-    if (!state.running || !state.jobId || state.stopping) return;
+    if (!state.running || state.stopping) return;
+    if (!state.jobId) {
+      // 自由对话没有后台任务，直接中断本次请求
+      if (state.chatAbort) {
+        state.chatAbort.abort();
+      } else {
+        // 请求无法中断时至少解除界面锁定，避免永久卡死
+        state.running = false;
+        setRunning(false);
+        setHint("已解除输入锁定；本次回复可能仍在后台进行", true);
+      }
+      return;
+    }
     state.stopping = true;
     stopBtn.disabled = true;
     stopBtn.textContent = "正在停止…";
@@ -3421,6 +3518,13 @@
         stopBtn.disabled = false;
         stopBtn.textContent = "停止当前任务";
         setHint(res.error || "停止失败", true);
+        if (res.error && (res.error.indexOf("已经结束") >= 0 ||
+            res.error.indexOf("不存在") >= 0)) {
+          // 前端状态与后端不一致：任务其实已经结束，强制解锁界面
+          state.running = false;
+          setRunning(false);
+          refreshSessions();
+        }
       }
     }).catch(function (err) {
       if (!state.running) return;
@@ -3546,6 +3650,8 @@
   }
 
   function renderIdle() {
+    logEl.innerHTML = "";
+    logGroups = {};
     el("panel-report").innerHTML = emptyHtml(
       "还没有报告",
       "填写研究主题并点击「开始调研」，或从左侧选择历史会话。"
@@ -3821,9 +3927,15 @@
       topicInput.value = "";
       autoGrowTopic();
       renderIdle();
-      showTab("report");
+      refreshSurveys(res.name);
       refreshSessions();
       markActiveSession(res.name);
+      if (chatVisible()) {
+        // 对话页也要跟着切到新会话：清掉旧消息并加载新会话的空时间线。
+        loadTimeline();
+      } else {
+        showTab("report");
+      }
       setHint("临时会话「" + res.title + "」：发送主题后会自动命名。");
       topicInput.focus();
     }).catch(function (err) {

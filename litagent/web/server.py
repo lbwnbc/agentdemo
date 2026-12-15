@@ -148,7 +148,8 @@ def read_artifacts(session, run_id=None):
     evidence = _read_jsonl(base / "evidence.jsonl")
     outline = _read_text(base / "outline.md")
     report = _read_text(base / "report.md")
-    if not any((plan, evidence, outline, report)):
+    publish_check = _read_json(base / "publish_check.json")
+    if not any((plan, evidence, outline, report, publish_check)):
         return None
     paths = {}
     for key, (filename, _) in ARTIFACTS.items():
@@ -163,6 +164,7 @@ def read_artifacts(session, run_id=None):
         "evidence": evidence,
         "outline": outline,
         "report": report,
+        "publish_check": publish_check,
         "issues": [],
         "usage": usage,
         "stages": [],
@@ -327,12 +329,14 @@ def list_surveys(session):
                 "mode": entry.get("mode") or "survey",
                 "level": entry.get("level") or "",
                 "count": entry.get("count") or 0,
+                "raw_count": entry.get("raw_count") or entry.get("count") or 0,
                 "status": entry.get("status") or "",
                 "stopped": bool(entry.get("stopped")),
                 "shortfall": entry.get("shortfall") or 0,
                 "target_min": int(target_min or 0),
                 "target_max": int(target_max or 0),
                 "max_level": entry.get("max_level") or "",
+                "publish_check": entry.get("publish_check"),
                 "created_at": entry.get("created_at") or "",
             }
         )
@@ -701,6 +705,7 @@ class JobManager:
                     "read_k": result.read_k,
                     "plan": result.plan,
                     "survey": result.survey,
+                    "publish_check": result.publish_check,
                     "partial": result.partial,
                     "evidence": result.evidence,
                     "outline": result.outline,
@@ -781,7 +786,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.manager
 
     def log_message(self, fmt, *args):
-        print("[web] {}".format(fmt % args))
+        print("[web] {} {}".format(time.strftime("%H:%M:%S"), fmt % args))
 
     def do_GET(self):
         parsed = urlparse(self.path)

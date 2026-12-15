@@ -77,7 +77,14 @@ def preset(mode, level):
     return PRESETS[key]
 
 
-def resolve(topic, mode="deep", level="low", survey_ids=None, timeframe=None, ranks=None):
+def resolve(
+    topic,
+    mode="deep",
+    level="low",
+    survey_ids=None,
+    timeframe=None,
+    ranks=None,
+):
     """把主题、模式、档位解析成 RunSpec；survey_ids 为导入的清单（第 13 步）。
 
     timeframe / ranks 由调用方给出（建议卡片里模型判断的结果）；为 None 时

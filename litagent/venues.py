@@ -18,7 +18,13 @@ _YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 ACCEPTED_RE = re.compile(
     r"\b(accepted|to\s+appear|camera[-\s]?ready|forthcoming|published)\b", re.I
 )
+# 投稿中、预印本等字样：出现时不能按「已录用」算。
+SUBMITTED_RE = re.compile(
+    r"\b(submitted|under\s+review|in\s+submission|in\s+preparation|preprint)\b", re.I
+)
+WITHDRAWN_RE = re.compile(r"\b(withdrawn|withdrawal|retracted|retraction)\b", re.I)
 WORKSHOP_RE = re.compile(r"\bworkshop\b", re.I)
+FINDINGS_RE = re.compile(r"\bfindings\b", re.I)
 ARXIV_DOI_PREFIX = "10.48550/"
 
 # (展示名, 类型, CCF 等级, 别名)
@@ -161,6 +167,11 @@ def _match(text):
     return None
 
 
+def lookup_venue(name):
+    """把模型/清单给出的会议或期刊名映射到内置等级表；未收录返回 None。"""
+    return _match(name)
+
+
 def _parse_date(raw):
     text = str(raw or "").strip()
     if not text:
@@ -171,8 +182,33 @@ def _parse_date(raw):
         return None
 
 
+def _venue_claim(text):
+    """comment 提到内置会议别名即视作已录用。
+
+    arXiv 的作者常把 comment 写成 "EMNLP 2025"、"ICLR 2025; 41 pages"、
+    "49th International Conference on Software Engineering" 这类形态，不含
+    accepted / to appear 等关键词，也未必带年份；只要命中会议别名就按已录用
+    处理。出现 submitted / under review / preprint 等字样时说明尚未录用，
+    仍按预印本处理。
+    """
+    if not text or SUBMITTED_RE.search(text):
+        return False
+    if WITHDRAWN_RE.search(text):
+        return False
+    return _match(text) is not None
+
+
+def _venue_track(journal_ref, comment, venue):
+    """标注 Findings 等非主会 track；等级仍按所属主会计算。"""
+    if not venue:
+        return None
+    if FINDINGS_RE.search(journal_ref) or FINDINGS_RE.search(comment):
+        return "Findings"
+    return None
+
+
 def classify_paper(paper, now=None):
-    """原地写入 venue / venue_rank / pub_status / is_recent，返回同一个 dict。"""
+    """原地写入 venue / venue_rank / venue_track / pub_status / is_recent，返回同一个 dict。"""
     now = now or datetime.now()
     journal_ref = str(paper.get("journal_ref") or "").strip()
     comment = str(paper.get("comment") or "").strip()
@@ -182,11 +218,16 @@ def classify_paper(paper, now=None):
     paper["venue"] = venue["venue"] if venue else None
     paper["venue_type"] = venue["venue_type"] if venue else None
     paper["venue_rank"] = venue["venue_rank"] if venue else None
+    paper["venue_track"] = _venue_track(journal_ref, comment, venue)
 
     published_doi = bool(doi) and not doi.startswith(ARXIV_DOI_PREFIX)
     if journal_ref or published_doi:
         status = "published"
+    elif WITHDRAWN_RE.search(comment):
+        status = "preprint"
     elif ACCEPTED_RE.search(comment):
+        status = "accepted"
+    elif _venue_claim(comment):
         status = "accepted"
     else:
         status = "preprint"
@@ -292,7 +333,9 @@ def keep_candidate(paper, window=None, now=None, ranks=None):
 def rank_label(paper):
     rank = paper.get("venue_rank")
     if rank and paper.get("venue"):
-        return "{} · {}".format(rank, paper["venue"])
+        label = "{} · {}".format(rank, paper["venue"])
+        track = paper.get("venue_track")
+        return "{}（{}）".format(label, track) if track else label
     if paper.get("is_recent"):
         return "未正式发表"
     return "-"
@@ -309,6 +352,7 @@ def appendix_markdown(evidence, title="文献分级附录"):
     """按证据顺序生成确定性的等级附录；没有可标注记录时返回空串。"""
     seen = set()
     rows = []
+    has_starred = False
     for record in evidence or []:
         arxiv_id = str(record.get("arxiv_id") or "").strip()
         if not arxiv_id or arxiv_id in seen:
@@ -316,6 +360,14 @@ def appendix_markdown(evidence, title="文献分级附录"):
         seen.add(arxiv_id)
         venue = record.get("venue") or "-"
         rank = record.get("venue_rank") or "-"
+        track = record.get("venue_track")
+        starred = bool(record.get("pub_starred"))
+        has_starred = has_starred or starred
+        venue_text = "{}{}".format(venue, "*" if starred else "")
+        if track:
+            venue_text = "{} {}".format(venue_text, track)
+        if rank != "-":
+            venue_text = "{}（{}）".format(venue_text, rank)
         status = STATUS_LABEL.get(record.get("pub_status"), "-")
         paper_title = " ".join(str(record.get("title") or "").split())[:48] or "-"
         rows.append(
@@ -324,13 +376,19 @@ def appendix_markdown(evidence, title="文献分级附录"):
                 arxiv_id,
                 paper_title.replace("|", "/"),
                 status,
-                venue + ("" if rank == "-" else "（{}）".format(rank)),
+                venue_text,
             )
         )
     if not rows:
         return ""
-    return (
+    text = (
         "\n\n## {}\n\n"
         "| 证据 | arXiv | 标题 | 状态 | 发表处（CCF） |\n"
         "| --- | --- | --- | --- | --- |\n{}\n"
     ).format(title, "\n".join(rows))
+    if has_starred:
+        text += (
+            "\n`*` 表示 comment 显示已发表/已录用，但 OpenAlex 未检索到对应记录，"
+            "状态待确认。\n"
+        )
+    return text

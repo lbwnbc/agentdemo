@@ -13,6 +13,7 @@ from litagent.timeframe import parse_timeframe
 
 from litagent.naming import survey_title
 from litagent.prompt import load_workflow_prompt
+from litagent.publish_check import verify_papers, write_artifacts as write_publish_check
 from litagent.search_ladder import digest, normalise_id, plan_query_groups, run_ladder
 from litagent.tools.registry import ToolRegistry
 from litagent.tools.workflow_tools import StageStore, build_plan_tool
@@ -264,6 +265,33 @@ def run_survey(
         keep=lambda paper: window.keep(paper, ranks=rank_ranks),
         on_progress=on_progress,
     )
+    raw_papers = [dict(paper) for paper in papers]
+    publish_summary = None
+    all_papers = papers
+    if papers:
+        papers, publish_summary = verify_papers(
+            all_papers,
+            on_progress=on_progress,
+            should_stop=should_stop,
+        )
+        result.publish_check = publish_summary
+        provenance["raw_count"] = publish_summary["raw_count"]
+        provenance["publish_check"] = publish_summary
+        provenance["count"] = len(papers)
+        if publish_summary.get("stopped"):
+            provenance["stopped"] = True
+        if provenance.get("stopped"):
+            provenance["status"] = "done"
+            provenance["shortfall"] = 0
+        elif len(papers) < spec.target_min:
+            provenance["status"] = "partial"
+            provenance["shortfall"] = spec.target_min - len(papers)
+        else:
+            provenance["status"] = "done"
+            provenance["shortfall"] = 0
+    else:
+        provenance["raw_count"] = len(papers)
+
     stopped = bool(provenance.get("stopped"))
     if stopped and not papers:
         _phase(on_phase, "collect", "stopped", count=0)
@@ -275,19 +303,32 @@ def run_survey(
         except OSError:
             pass
         raise WorkflowCancelled("collect")
+
+    if publish_summary is not None:
+        write_papers(target / "papers_raw.jsonl", raw_papers)
+
     if provenance["status"] == "partial":
+        problems = [
+            "OpenAlex/comment 核验后保留 {} 篇，低于档位下限 {} 篇（已走完 {}）".format(
+                provenance["count"], spec.target_min, provenance["max_level"]
+            )
+        ]
+        if publish_summary and publish_summary.get("dropped"):
+            problems.append(
+                "共剔除 {} 篇未确认已发表的论文（原始 {} 篇）".format(
+                    publish_summary["dropped"], publish_summary["raw_count"]
+                )
+            )
         _phase(
             on_phase,
             "collect",
             "degraded",
             count=provenance["count"],
+            raw_count=provenance.get("raw_count"),
             shortfall=provenance["shortfall"],
             max_level=provenance["max_level"],
-            problems=[
-                "只归集到 {} 篇，低于档位下限 {} 篇（已走完 {}）".format(
-                    provenance["count"], spec.target_min, provenance["max_level"]
-                )
-            ],
+            publish_check=publish_summary,
+            problems=problems,
         )
     else:
         _phase(
@@ -295,15 +336,23 @@ def run_survey(
             "collect",
             "stopped" if stopped else "done",
             count=provenance["count"],
+            raw_count=provenance.get("raw_count"),
             steps=0,
             usage={},
             max_level=provenance["max_level"],
+            publish_check=publish_summary,
         )
     result.stages.append({"name": "collect", "steps": 0, "usage": {}})
+    if publish_summary is not None:
+        result.stages.append(
+            {"name": "publish_check", "steps": 0, "usage": {}}
+        )
 
     # 3) Digest：清单落盘 + 注册表（停止时按已完成成果归档）
     papers_path = target / "papers.jsonl"
     write_papers(papers_path, papers)
+    if publish_summary is not None:
+        write_publish_check(target, all_papers, publish_summary)
     entry = {
         "survey_id": survey_id,
         "topic": spec.topic,
@@ -311,6 +360,7 @@ def run_survey(
         "mode": spec.mode,
         "level": spec.level,
         "count": len(papers),
+        "raw_count": provenance.get("raw_count", len(papers)),
         "status": "done" if stopped else provenance["status"],
         "shortfall": 0 if stopped else provenance["shortfall"],
         "stopped": stopped,
@@ -321,6 +371,7 @@ def run_survey(
         "levels": provenance["levels"],
         "errors": provenance["errors"],
         "filtered": provenance.get("filtered", 0),
+        "publish_check": publish_summary,
         "usage": result.usage,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
@@ -333,4 +384,8 @@ def run_survey(
         "papers": str(papers_path),
         "index": str(root / "index.json"),
     }
+    if publish_summary is not None:
+        result.paths["papers_raw"] = str(target / "papers_raw.jsonl")
+        result.paths["publish_check"] = str(target / "publish_check.jsonl")
+        result.paths["publish_check_summary"] = str(target / "publish_check.json")
     return result

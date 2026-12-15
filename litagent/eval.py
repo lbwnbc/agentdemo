@@ -122,6 +122,8 @@ def compute_metrics(result, seconds):
         "citation_total": None,
         "citation_rate": None,
         "issues": len(result.issues or []),
+        "publish_check": result.publish_check or {},
+        "publish_check_dropped": (result.publish_check or {}).get("dropped", 0),
         "tokens": (result.usage or {}).get("total_tokens", 0),
         "seconds": round(seconds, 1),
         "status": "done",

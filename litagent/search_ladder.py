@@ -189,6 +189,7 @@ class PaperPool:
                     "venue": entry.get("venue"),
                     "venue_type": entry.get("venue_type"),
                     "venue_rank": entry.get("venue_rank"),
+                    "venue_track": entry.get("venue_track"),
                     "pub_status": entry.get("pub_status"),
                     "is_recent": bool(entry.get("is_recent")),
                 }

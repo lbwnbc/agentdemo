@@ -78,14 +78,23 @@ def print_phase(name, status, info):
     elif status == "start":
         print("[{}] start".format(name))
     elif status == "done" and "candidates" in info:
+        publish_check = info.get("publish_check") or {}
+        suffix = ""
+        if publish_check:
+            suffix = "，OpenAlex 匹配 {} 篇 / comment 待确认 {} 篇（*），剔除 {} 篇".format(
+                publish_check.get("openalex_matched", 0),
+                publish_check.get("starred", 0),
+                publish_check.get("dropped", 0),
+            )
         print(
-            "[{}] done: {} 篇全文 / 选中 {} 篇（候选 {} 篇，摘要级 {} 篇，失败 {} 篇）".format(
+            "[{}] done: {} 篇全文 / 选中 {} 篇（候选 {} 篇，摘要级 {} 篇，失败 {} 篇）{}".format(
                 name,
                 info.get("count", 0),
                 info.get("selected", 0),
                 info.get("candidates") or "-",
                 len(info.get("abstract") or []),
                 len(info.get("failed") or []),
+                suffix,
             )
         )
     elif status == "done" and "count" in info:
@@ -103,14 +112,23 @@ def print_phase(name, status, info):
             )
         )
     elif status == "degraded" and "candidates" in info:
+        publish_check = info.get("publish_check") or {}
+        suffix = ""
+        if publish_check:
+            suffix = "，OpenAlex 匹配 {} 篇 / comment 待确认 {} 篇（*），剔除 {} 篇".format(
+                publish_check.get("openalex_matched", 0),
+                publish_check.get("starred", 0),
+                publish_check.get("dropped", 0),
+            )
         print(
-            "[{}] degraded: {} 篇全文 / 选中 {} 篇（候选 {} 篇，摘要级 {} 篇，失败 {} 篇）".format(
+            "[{}] degraded: {} 篇全文 / 选中 {} 篇（候选 {} 篇，摘要级 {} 篇，失败 {} 篇）{}".format(
                 name,
                 info.get("count", 0),
                 info.get("selected", 0),
                 info.get("candidates") or "-",
                 len(info.get("abstract") or []),
                 len(info.get("failed") or []),
+                suffix,
             )
         )
     elif status in ("retry", "degraded"):
@@ -121,11 +139,22 @@ def print_phase(name, status, info):
         print("[{}] failed".format(name))
 
 
-def run_workflow_mode(topic, resume=False, mode="deep", level="low", survey_ids=None):
+def run_workflow_mode(
+    topic,
+    resume=False,
+    mode="deep",
+    level="low",
+    survey_ids=None,
+):
     settings = load_settings()
     client = OpenAICompatClient(settings)
     try:
-        spec = resolve(topic, mode=mode, level=level, survey_ids=survey_ids)
+        spec = resolve(
+            topic,
+            mode=mode,
+            level=level,
+            survey_ids=survey_ids,
+        )
     except ValueError as exc:
         raise SystemExit(str(exc))
     print("[spec] {}：{}".format(spec.label, spec.describe()))
@@ -150,12 +179,18 @@ def run_workflow_mode(topic, resume=False, mode="deep", level="low", survey_ids=
         print(result.report)
     print()
     if result.partial:
+        if result.partial.get("source") == "survey":
+            reason = "清单导入不补检"
+        elif result.partial.get("source") == "publish_check":
+            reason = "OpenAlex/comment 核验后候选不足，本轮不自动补检"
+        else:
+            reason = "检索候选不足，本轮不自动补检"
         print(
-            "注意：候选池只 {} 篇，低于档位下限 {} 篇（差 {} 篇）；"
-            "清单导入不补检，已标记 partial".format(
+            "注意：候选池只 {} 篇，低于档位下限 {} 篇（差 {} 篇）；{}，已标记 partial".format(
                 result.partial["candidate_count"],
                 result.partial["target_min"],
                 result.partial["shortfall"],
+                reason,
             )
         )
     for name, path in result.paths.items():
@@ -178,6 +213,17 @@ def print_survey(result):
     )
     if survey.get("shortfall"):
         print("缺口：还差 {} 篇到档位下限 {}".format(survey["shortfall"], result.target_min))
+    publish_check = survey.get("publish_check") or {}
+    if publish_check:
+        print(
+            "发表核验：原始 {} 篇 → 保留 {} 篇（OpenAlex 匹配 {} / comment 待确认 {}* / 剔除 {} 篇）".format(
+                publish_check.get("raw_count", survey.get("count", 0)),
+                publish_check.get("count", survey.get("count", 0)),
+                publish_check.get("openalex_matched", 0),
+                publish_check.get("starred", 0),
+                publish_check.get("dropped", 0),
+            )
+        )
     path = Path(result.paths.get("papers", ""))
     if not path.exists():
         return

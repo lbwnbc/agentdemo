@@ -28,6 +28,8 @@ def _paper_message(paper, plan):
     status = {"published": "已发表", "accepted": "已录用"}.get(
         paper.get("pub_status"), "预印本"
     )
+    if paper.get("pub_starred"):
+        status = "{}（comment 待确认）".format(status)
     return (
         "## 本轮论文\n"
         "- arXiv: {arxiv_id}\n"
@@ -174,7 +176,11 @@ def read_papers(
         for record in records:
             record["venue"] = paper.get("venue")
             record["venue_rank"] = paper.get("venue_rank")
+            record["venue_track"] = paper.get("venue_track")
             record["pub_status"] = paper.get("pub_status")
+            record["pub_verified"] = paper.get("pub_verified")
+            record["pub_source"] = paper.get("pub_source")
+            record["pub_starred"] = paper.get("pub_starred")
         if any(record.get("source") == "fulltext" for record in records):
             summary["fulltext"].append(arxiv_id)
         elif records:

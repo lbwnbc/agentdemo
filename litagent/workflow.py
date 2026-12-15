@@ -20,6 +20,12 @@ from litagent.agent import run_loop
 from litagent.context import current_run
 from litagent.naming import apply_report_title
 from litagent.prompt import load_workflow_prompt
+from litagent.publish_check import (
+    has_coverage as has_publish_coverage,
+    load_summary as load_publish_summary,
+    verify_papers,
+    write_artifacts as write_publish_check,
+)
 from litagent.run_spec import RunSpec, resolve
 from litagent.search_ladder import normalise_id, plan_query_groups, run_ladder
 from litagent.select import select_top_k
@@ -58,7 +64,14 @@ def _discard_stage_files(target, name):
     """停止时清理当前阶段写了一半的文件，避免留下半成品。"""
     files = {
         "plan": ("plan.json",),
-        "collect": ("candidates.jsonl", "selected.json", "evidence.jsonl"),
+        "collect": (
+            "candidates.jsonl",
+            "candidates_raw.jsonl",
+            "selected.json",
+            "evidence.jsonl",
+            "publish_check.jsonl",
+            "publish_check.json",
+        ),
         "outline": ("outline.md",),
         "report": ("report.md",),
     }.get(name, ())
@@ -85,6 +98,7 @@ class WorkflowResult:
     paths: dict = field(default_factory=dict)
     stages: list = field(default_factory=list)
     survey: dict = None
+    publish_check: dict = None
     partial: dict = None
 
 
@@ -340,12 +354,20 @@ def _candidate_source(spec, provenance=None):
             data["count"] = provenance.get("count")
             data["status"] = provenance.get("status")
             data["sources"] = provenance.get("sources") or []
+            if provenance.get("raw_count") is not None:
+                data["raw_count"] = provenance.get("raw_count")
+            if provenance.get("publish_check") is not None:
+                data["publish_check"] = provenance.get("publish_check")
         return data
     data = {"type": "search"}
     if provenance:
         data["count"] = provenance.get("count")
         data["status"] = provenance.get("status")
         data["max_level"] = provenance.get("max_level")
+        if provenance.get("raw_count") is not None:
+            data["raw_count"] = provenance.get("raw_count")
+        if provenance.get("publish_check") is not None:
+            data["publish_check"] = provenance.get("publish_check")
     return data
 
 
@@ -561,8 +583,11 @@ def run_workflow(
         for filename in (
             "plan.json",
             "candidates.jsonl",
+            "candidates_raw.jsonl",
             "selected.json",
             "evidence.jsonl",
+            "publish_check.jsonl",
+            "publish_check.json",
             "outline.md",
             "report.md",
             "usage.json",
@@ -616,6 +641,7 @@ def run_workflow(
     stop_now("collect")
     candidates_path = target / "candidates.jsonl"
     selected_path = target / "selected.json"
+    publish_summary = None
     if store.evidence:
         resumed_problems = _resume_collect_problems(target, store)
         if resumed_problems:
@@ -637,10 +663,10 @@ def run_workflow(
         from litagent.deep_read import read_papers
 
         _phase(on_phase, "collect", "start", read_k=spec.read_k)
+        publish_summary = None
         if imported is not None:
-            # 导入模式：候选池严格等于清单并集，不检索、不补检。
+            # 导入模式：候选池来自清单并集，不检索、不补检；随后仍做发表核验。
             candidates, provenance = imported
-            _write_jsonl(candidates_path, candidates)
         else:
             candidates = _read_jsonl(candidates_path) if resume else []
             if candidates:
@@ -664,13 +690,60 @@ def run_workflow(
                     _phase(on_phase, "collect", "stopped")
                     _discard_stage_files(target, "collect")
                     raise WorkflowCancelled("collect")
-                _write_jsonl(candidates_path, candidates)
+
+        reuse_existing = bool(
+            resume and candidates and has_publish_coverage(candidates)
+        )
+        if reuse_existing:
+            # 续跑时 candidates.jsonl 已经是核验后的保留列表，不再重复请求 OpenAlex。
+            publish_summary = load_publish_summary(target / "publish_check.json") or {}
+            result.publish_check = publish_summary
+            result.stages.append({"name": "publish_check", "steps": 0, "usage": {}})
+            _write_jsonl(candidates_path, candidates)
+        else:
+            all_candidates = candidates
+            raw_candidates = [dict(paper) for paper in candidates]
+            _write_jsonl(target / "candidates_raw.jsonl", raw_candidates)
+            candidates, publish_summary = verify_papers(
+                all_candidates,
+                on_progress=on_progress,
+                should_stop=should_stop,
+            )
+            _write_jsonl(candidates_path, candidates)
+            result.publish_check = publish_summary
+            result.stages.append({"name": "publish_check", "steps": 0, "usage": {}})
+            write_publish_check(target, all_candidates, publish_summary)
+            persist()
+
+        if publish_summary.get("stopped"):
+            _phase(on_phase, "collect", "stopped")
+            _discard_stage_files(target, "collect")
+            raise WorkflowCancelled("collect")
+
+        provenance["raw_count"] = publish_summary.get(
+            "raw_count", provenance.get("count")
+        )
+        provenance["publish_check"] = publish_summary
+        provenance["count"] = len(candidates)
+        if len(candidates) < spec.target_min:
+            provenance["status"] = "partial"
+            provenance["shortfall"] = spec.target_min - len(candidates)
+        else:
+            provenance["status"] = "done"
+            provenance["shortfall"] = 0
+
         if provenance.get("status") == "partial":
             result.partial = {
+                "source": (
+                    "publish_check"
+                    if publish_summary and publish_summary.get("dropped")
+                    else ("survey" if spec.survey_ids else "search")
+                ),
                 "candidate_count": provenance["count"],
                 "target_min": spec.target_min,
                 "shortfall": provenance["shortfall"],
                 "survey_ids": list(spec.survey_ids),
+                "publish_check": publish_summary,
             }
         if isinstance(store.plan, dict):
             store.plan["candidate_source"] = _candidate_source(spec, provenance)
@@ -712,8 +785,10 @@ def run_workflow(
                 "steps": outcome["steps"],
                 "usage": outcome["usage"],
                 "candidates": provenance.get("count"),
+                "raw_candidates": provenance.get("raw_count"),
                 "selected": [paper["arxiv_id"] for paper in selected],
                 "failed": outcome["failed"],
+                "publish_check": publish_summary,
             }
         )
         _merge_usage(result.usage, outcome["usage"])
@@ -763,10 +838,12 @@ def run_workflow(
             "degraded" if degraded else "done",
             count=len(fulltext_ids),
             candidates=provenance.get("count"),
+            raw_candidates=provenance.get("raw_count"),
             selected=len(selected),
             failed=failed,
             abstract=outcome["abstract"],
             partial=result.partial,
+            publish_check=publish_summary,
             problems=degraded_problems,
             steps=outcome["steps"],
             usage=outcome["usage"],
@@ -837,15 +914,40 @@ def run_workflow(
             "\n".join("- {}".format(issue) for issue in issues),
         )
     if result.partial:
-        result.report = "{}\n\n## 候选池未达档位下限\n\n{}\n".format(
-            result.report,
-            "本轮候选池来自 {} 份清单，共 {} 篇，低于档位下限 {} 篇（差 {} 篇）；"
-            "按清单导入约定不做补充检索。".format(
+        if result.partial.get("source") == "survey":
+            note = (
+                "本轮候选池来自 {} 份清单，共 {} 篇，低于档位下限 {} 篇（差 {} 篇）；"
+                "按清单导入约定不做补充检索。"
+            ).format(
                 len(result.partial["survey_ids"]),
                 result.partial["candidate_count"],
                 result.partial["target_min"],
                 result.partial["shortfall"],
-            ),
+            )
+        elif result.partial.get("source") == "publish_check":
+            publish_check = result.partial.get("publish_check") or {}
+            note = (
+                "核验前候选 {} 篇，OpenAlex/comment 核验后保留 {} 篇"
+                "（剔除 {} 篇未确认已发表的论文），低于档位下限 {} 篇（差 {} 篇）；"
+                "本轮不自动补充检索。"
+            ).format(
+                publish_check.get("raw_count", result.partial["candidate_count"]),
+                result.partial["candidate_count"],
+                publish_check.get("dropped", 0),
+                result.partial["target_min"],
+                result.partial["shortfall"],
+            )
+        else:
+            note = (
+                "本轮检索只得到 {} 篇候选，低于档位下限 {} 篇（差 {} 篇）；"
+                "本轮不自动补充检索。"
+            ).format(
+                result.partial["candidate_count"],
+                result.partial["target_min"],
+                result.partial["shortfall"],
+            )
+        result.report = "{}\n\n## 候选池未达档位下限\n\n{}\n".format(
+            result.report, note
         )
     result.report += appendix_markdown(store.evidence)
     (target / "report.md").write_text(result.report, encoding="utf-8")
@@ -859,4 +961,8 @@ def run_workflow(
         "outline": str(target / "outline.md"),
         "report": str(target / "report.md"),
     }
+    if publish_summary is not None and (target / "publish_check.json").exists():
+        result.paths["candidates_raw"] = str(target / "candidates_raw.jsonl")
+        result.paths["publish_check"] = str(target / "publish_check.jsonl")
+        result.paths["publish_check_summary"] = str(target / "publish_check.json")
     return result
