@@ -67,6 +67,14 @@ def load_messages():
     ]
 
 
+def load_message_records():
+    return [
+        record
+        for record in _load_records()
+        if record.get("type") == "message" and "message" in record
+    ]
+
+
 def reset_session():
     path = session_path()
     if path.exists():

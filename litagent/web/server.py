@@ -42,7 +42,7 @@ from litagent.runs import (
     read_records,
 )
 from litagent.run_spec import PRESETS, resolve
-from litagent.session import load_messages
+from litagent.session import load_message_records, load_messages
 from litagent.survey import read_index
 from litagent.timeframe import frame_from_parts
 from litagent.tools import build_default_registry
@@ -139,6 +139,26 @@ def _read_text(path):
 def _clip(text, limit):
     text = " ".join(str(text or "").split())
     return text[:limit] + ("…" if len(text) > limit else "")
+
+
+def _clip_md(text, limit):
+    """保留 Markdown 换行与缩进，仅截断超长内容。"""
+    text = str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
+def _event_ts(value):
+    """把消息/任务记录时间统一转为 Unix 时间戳，兼容带时区与本地时间。"""
+    text = str(value or "").strip()
+    if not text:
+        return 0.0
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if stamp.tzinfo is None:
+        stamp = stamp.astimezone()
+    return stamp.timestamp()
 
 
 def read_artifacts(session, run_id=None):
@@ -795,6 +815,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if route in ("/", "/index.html"):
             return self._send_static(STATIC_DIR / "index.html")
+        if route in ("/preview", "/preview.html", "/preview-element-plus.html"):
+            return self._send_static(STATIC_DIR / "preview-element-plus.html")
+        if route.startswith("/vendor/"):
+            name = route[len("/vendor/"):]
+            if not name or "/" in name or "\\" in name or name.startswith("."):
+                return self._send_json({"ok": False, "error": "资源不存在"}, 404)
+            path = STATIC_DIR / "vendor" / name
+            if not path.is_file():
+                return self._send_json({"ok": False, "error": "资源不存在"}, 404)
+            return self._send_static(path, cache="public, max-age=86400")
         if route == "/favicon.ico":
             self.send_response(204)
             self.send_header("Content-Length", "0")
@@ -886,6 +916,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/session/delete",
             "/api/survey/delete",
         ):
+            # 未读取请求体就响应会污染 keep-alive 的下一帧，先排空再返回。
+            self._discard_body()
             return self._send_json({"ok": False, "error": "接口不存在"}, 404)
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -1104,7 +1136,8 @@ class Handler(BaseHTTPRequestHandler):
         session = safe_session(query.get("session"))
         messages = []
         with bind(session=session):
-            for item in load_messages():
+            for record in load_message_records():
+                item = record.get("message") or {}
                 role = item.get("role")
                 if role not in ("user", "assistant"):
                     continue
@@ -1114,19 +1147,24 @@ class Handler(BaseHTTPRequestHandler):
                 messages.append(
                     {
                         "role": role,
-                        "content": _clip(content, 4000),
+                        "content": _clip_md(content, 4000) if role == "assistant" else _clip(content, 4000),
                         "tool_calls": [
                             (call.get("function") or {}).get("name", "")
                             for call in item.get("tool_calls") or []
                         ],
+                        "ts": _event_ts(record.get("created_at")),
                     }
                 )
+            runs = [
+                dict(item, ts=_event_ts(item.get("created_at")))
+                for item in read_records(session, limit=50)
+            ]
         return self._send_json(
             {
                 "ok": True,
                 "session": session,
                 "messages": messages,
-                "runs": read_records(session, limit=50),
+                "runs": runs,
             }
         )
 
@@ -1388,14 +1426,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_static(self, path):
+    def _send_static(self, path, cache="no-store"):
         if not path.exists():
             return self._send_json({"ok": False, "error": "页面缺失"}, 500)
+        suffix = path.suffix.lower()
+        content_type = {
+            ".js": "application/javascript",
+            ".css": "text/css",
+            ".svg": "image/svg+xml",
+            ".woff2": "font/woff2",
+        }.get(suffix, "text/html")
         body = path.read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", content_type + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
 

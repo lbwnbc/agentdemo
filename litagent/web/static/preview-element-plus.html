@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LitAgent · Element Plus 视觉预览</title>
+<link rel="stylesheet" href="/vendor/element-plus.css">
+<style>
+  :root, html[data-theme="light"] {
+    --bg: #fff; --panel: #fff; --panel-2: #f7f8f9; --hover: #f1f2f4;
+    --line: #e7e9ed; --line-2: #d8dce2; --ink: #17191d; --ink-2: #3e434b;
+    --muted: #727985; --faint: #9aa1ac; --accent: #b0731a; --accent-solid: #e0a23e;
+    --accent-ink: #1c1405; --accent-dim: rgba(214,154,58,.14); --accent-line: rgba(214,154,58,.42);
+    --blue: #2563eb; --blue-dim: rgba(37,99,235,.08); --blue-line: rgba(37,99,235,.28);
+    --green: #128a55; --green-dim: rgba(18,138,85,.1); --green-line: rgba(18,138,85,.3);
+    --red: #cf4a50; --red-dim: rgba(207,74,80,.08); --red-line: rgba(207,74,80,.32);
+    --warn: #b0731a; --warn-dim: rgba(214,154,58,.12); --warn-line: rgba(214,154,58,.4);
+    --code-bg: #f4f5f7; --shadow: 0 24px 60px -34px rgba(20,23,28,.35);
+    --mono: "JetBrains Mono","Cascadia Code",Consolas,monospace;
+    --sans: "Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --el-color-primary: #d69633; --el-color-primary-light-3: #e2ae62;
+    --el-color-primary-light-5: #ebc286; --el-color-primary-light-7: #f3d6ab;
+    --el-color-primary-light-8: #f7e2c2; --el-color-primary-light-9: #fbefd9;
+    --el-color-primary-dark-2: #b67c23; --el-color-success: #128a55; --el-color-danger: #cf4a50;
+    --el-text-color-primary: #17191d; --el-text-color-regular: #3e434b;
+    --el-text-color-secondary: #727985; --el-text-color-placeholder: #9aa1ac;
+    --el-border-color: #d8dce2; --el-border-color-light: #e7e9ed; --el-border-color-lighter: #eef0f3;
+    --el-border-color-hover: #b9c0ca; --el-bg-color: #fff; --el-bg-color-overlay: #fff;
+    --el-fill-color-blank: #fff; --el-fill-color-light: #f7f8f9; --el-fill-color: #f1f2f4;
+    --el-mask-color: rgba(0,0,0,.55); --el-box-shadow-light: 0 24px 60px -34px rgba(20,23,28,.35);
+    --el-font-family: var(--sans);
+  }
+  html[data-theme="dark"] {
+    --bg: #000; --panel: #0b0c0e; --panel-2: #131519; --hover: #1a1c21;
+    --line: #1f2228; --line-2: #2b2f37; --ink: #eceef1; --ink-2: #b7bcc4;
+    --muted: #808793; --faint: #575d67; --accent: #e6b25c; --accent-solid: #e6b25c;
+    --accent-ink: #191308; --accent-dim: rgba(230,178,92,.12); --accent-line: rgba(230,178,92,.34);
+    --blue: #7aa7ff; --blue-dim: rgba(122,167,255,.12); --blue-line: rgba(122,167,255,.32);
+    --green: #58c98f; --green-dim: rgba(88,201,143,.12); --green-line: rgba(88,201,143,.32);
+    --red: #de6b70; --red-dim: rgba(222,107,112,.12); --red-line: rgba(222,107,112,.34);
+    --warn: #e6b25c; --warn-dim: rgba(230,178,92,.12); --warn-line: rgba(230,178,92,.34);
+    --code-bg: #0e1013; --shadow: 0 30px 70px -30px rgba(0,0,0,.75);
+    --el-color-primary: #e6b25c; --el-color-primary-light-3: rgba(230,178,92,.72);
+    --el-color-primary-light-5: rgba(230,178,92,.5); --el-color-primary-light-7: rgba(230,178,92,.3);
+    --el-color-primary-light-8: rgba(230,178,92,.2); --el-color-primary-light-9: rgba(230,178,92,.12);
+    --el-color-primary-dark-2: #f0bf6e; --el-color-success: #58c98f; --el-color-danger: #de6b70;
+    --el-text-color-primary: #eceef1; --el-text-color-regular: #b7bcc4;
+    --el-text-color-secondary: #808793; --el-text-color-placeholder: #575d67;
+    --el-border-color: #2b2f37; --el-border-color-light: #1f2228; --el-border-color-lighter: #1a1c21;
+    --el-border-color-hover: #3a3f49; --el-bg-color: #0b0c0e; --el-bg-color-overlay: #0b0c0e;
+    --el-fill-color-blank: #0b0c0e; --el-fill-color-light: #131519; --el-fill-color: #1a1c21;
+    --el-mask-color: rgba(0,0,0,.65); --el-box-shadow-light: 0 30px 70px -30px rgba(0,0,0,.75);
+    --el-font-family: var(--sans);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 13px; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  button, input, textarea { font: inherit; color: inherit; }
+  [v-cloak] { display: none; }
+  .shell { display: flex; height: 100vh; height: 100dvh; width: 100%; overflow: hidden; }
+  .side { width: clamp(200px, 16vw, 238px); flex: 0 0 clamp(200px, 16vw, 238px); min-width: 0; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px 10px; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 2px 6px 16px; }
+  .brand .logo { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent-line); font-weight: 700; font-size: 13px; }
+  .brand b { font-size: 13.5px; font-weight: 600; }
+  .brand .tag { margin-left: auto; font-family: var(--mono); font-size: 9px; color: var(--faint); border: 1px solid var(--line-2); border-radius: 3px; padding: 1px 4px; }
+  .new-btn { width: 100%; margin-bottom: 16px; }
+  .sec-label { display: flex; justify-content: space-between; padding: 0 8px 6px; font-family: var(--mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .sess-list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .sess-item { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 6px; cursor: pointer; border: 0; background: transparent; text-align: left; color: var(--ink-2); }
+  .sess-item:hover { background: var(--hover); }
+  .sess-item.on { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); color: var(--ink); }
+  .sess-item b { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess-item small { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+  .rail-foot { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .model-card { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); }
+  .model-card .mc-info { flex: 1; min-width: 0; }
+  .model-card small { display: block; font-size: 9.5px; color: var(--faint); margin-bottom: 2px; }
+  .model-card b { display: block; font-family: var(--mono); font-size: 10.5px; font-weight: 400; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .user-row { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+  .avatar { width: 24px; height: 24px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink-2); display: grid; place-items: center; font-size: 11px; }
+  .user-row .name { flex: 1; font-size: 12px; color: var(--ink-2); }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .bar { height: 46px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .bar-title b { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+  .bar-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .split.open { grid-template-columns: minmax(0, 1fr) minmax(320px, calc((100% - 430px) * .75)); }
+  .chatpane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
+  .split:not(.open) .chatpane { border-right: 0; }
+  .chat-scroll { flex: 1; overflow: auto; padding: 20px 18px 8px; }
+  .chat-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .msg-user { align-self: flex-end; max-width: 86%; padding: 11px 13px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px 10px 3px 10px; line-height: 1.7; }
+  .msg-bot { align-self: flex-start; max-width: 92%; padding: 2px; color: var(--ink-2); line-height: 1.75; }
+  .sugg { align-self: stretch; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel); overflow: hidden; }
+  .sugg-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); font-size: 12px; font-weight: 550; }
+  .sugg-head span { font-family: var(--mono); font-size: 9px; font-weight: 400; color: var(--faint); letter-spacing: .04em; }
+  .sugg-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .sugg-reason { font-size: 11.5px; color: var(--muted); line-height: 1.65; }
+  .composer { flex: none; padding: 10px 14px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  .comp-box { max-width: 720px; margin: 0 auto; border: 1px solid var(--line-2); border-radius: 9px; background: var(--bg); padding: 8px 10px 7px 12px; }
+  .comp-box:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-dim); }
+  .comp-row { display: flex; align-items: center; gap: 6px; padding-top: 6px; }
+  .comp-row .spacer { flex: 1; }
+  .comp-foot { max-width: 720px; margin: 7px auto 0; font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .comp-foot .grow { flex: 1; }
+</style>
+<style>
+  /* ---------- Element Plus 通用适配 ---------- */
+  .el-button { border-radius: 6px; font-weight: 500; font-family: var(--sans); }
+  .el-button--small { height: 26px; padding: 0 9px; font-size: 11px; }
+  .el-button--default { --el-button-bg-color: transparent; --el-button-border-color: var(--line-2); --el-button-text-color: var(--ink-2); --el-button-hover-bg-color: var(--hover); --el-button-hover-border-color: var(--line-2); --el-button-hover-text-color: var(--ink); --el-button-active-bg-color: var(--hover); --el-button-active-border-color: var(--line-2); }
+  .el-button--primary { --el-button-bg-color: var(--accent-solid); --el-button-border-color: var(--accent-solid); --el-button-text-color: var(--accent-ink); --el-button-hover-bg-color: var(--accent-solid); --el-button-hover-border-color: var(--accent-solid); --el-button-hover-text-color: var(--accent-ink); --el-button-active-bg-color: var(--accent-solid); --el-button-active-border-color: var(--accent-solid); --el-button-active-text-color: var(--accent-ink); font-weight: 600; }
+  .el-button--primary:hover { filter: brightness(1.06); }
+  .el-button.is-text { color: var(--muted); }
+  .el-button.is-text:hover { color: var(--ink); background: var(--hover); }
+  .el-tag { --el-tag-border-radius: 4px; font-family: var(--mono); font-size: 9.5px; height: 20px; padding: 0 6px; border-color: var(--line-2); background: transparent; color: var(--muted); }
+  .el-tag.el-tag--primary { background: var(--accent-dim); border-color: var(--accent-line); color: var(--accent); }
+  .el-tag.el-tag--info { background: var(--panel-2); border-color: var(--line); color: var(--muted); }
+  .el-tag.el-tag--success { background: var(--green-dim); border-color: var(--green-line); color: var(--green); }
+  .el-tag.el-tag--warning { background: var(--warn-dim); border-color: var(--warn-line); color: var(--warn); }
+  .el-tag.el-tag--danger { background: var(--red-dim); border-color: var(--red-line); color: var(--red); }
+  .lit-blue.el-tag { background: var(--blue-dim); border-color: var(--blue-line); color: var(--blue); }
+  .el-card { --el-card-bg-color: var(--bg); --el-card-border-color: var(--line); --el-card-border-radius: 8px; color: var(--ink-2); }
+  .el-card.is-never-shadow:hover { border-color: var(--line-2); }
+  .el-collapse { --el-collapse-border-color: var(--line); --el-collapse-header-bg-color: transparent; --el-collapse-content-bg-color: transparent; --el-collapse-header-text-color: var(--ink); --el-collapse-content-text-color: var(--muted); }
+  .el-collapse-item__header { font-size: 12px; font-weight: 500; height: 38px; line-height: 38px; border-bottom-color: var(--line); }
+  .el-collapse-item__wrap { border-bottom-color: var(--line); }
+  .el-collapse-item__content { font-size: 12px; line-height: 1.75; padding-bottom: 12px; color: var(--ink-2); }
+  .el-input { --el-input-bg-color: var(--bg); --el-input-border-color: var(--line-2); --el-input-text-color: var(--ink); --el-input-placeholder-color: var(--faint); --el-input-focus-border-color: var(--accent-line); --el-input-height: 30px; font-size: 11.5px; }
+  .el-input__wrapper { box-shadow: 0 0 0 1px var(--line-2) inset; border-radius: 6px; padding: 1px 9px; background: var(--bg); }
+  .el-input__wrapper.is-focus { box-shadow: 0 0 0 1px var(--accent-line) inset, 0 0 0 3px var(--accent-dim); }
+  .el-input__inner { font-family: var(--mono); font-size: 11.5px; color: var(--ink); height: 28px; }
+  .el-textarea__inner { background: var(--bg); box-shadow: 0 0 0 1px var(--line-2) inset; border-radius: 6px; color: var(--ink); font-size: 12.5px; line-height: 1.65; padding: 8px 10px; resize: none; }
+  .el-select__wrapper { min-height: 30px; font-size: 11.5px; background: var(--panel-2); box-shadow: 0 0 0 1px var(--line) inset; border-radius: 6px; }
+  .el-checkbox { --el-checkbox-text-color: var(--ink-2); --el-checkbox-input-border-color-hover: var(--accent-solid); --el-checkbox-checked-bg-color: var(--accent-solid); --el-checkbox-checked-input-border-color: var(--accent-solid); font-size: 11.5px; }
+  .el-checkbox__inner { border-radius: 3px; }
+  .el-checkbox__input.is-checked .el-checkbox__inner::after { border-color: var(--accent-ink); }
+  .el-empty { --el-empty-fill-color-0: var(--panel-2); --el-empty-fill-color-1: var(--panel-2); --el-empty-fill-color-2: var(--panel); --el-empty-fill-color-3: var(--line); --el-empty-fill-color-4: var(--line); --el-empty-fill-color-5: var(--line); --el-empty-fill-color-6: var(--line); --el-empty-fill-color-7: var(--line); --el-empty-fill-color-8: var(--line); padding: 42px 0 18px; }
+  .el-empty__description p { color: var(--muted); font-size: 12px; }
+  .el-timeline { padding-left: 2px; }
+  .el-timeline-item__timestamp { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+  .el-timeline-item__node { background: var(--blue); }
+  .el-timeline-item__tail { border-left-color: var(--line-2); }
+  .el-timeline-item__content { color: var(--ink); }
+  .el-statistic .el-statistic__head { font-size: 10px; color: var(--muted); margin-bottom: 0; }
+  .el-statistic .el-statistic__content { font-family: var(--mono); font-size: 14px; color: var(--ink); }
+  .el-statistic .el-statistic__number { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+  .el-divider { border-color: var(--line); }
+  .el-popper.is-light { background: var(--panel); border-color: var(--line-2); color: var(--ink); }
+  .el-popper.is-light .el-popper__arrow::before { background: var(--panel); border-color: var(--line-2); }
+
+  /* ---------- 右侧产物区 ---------- */
+  .artifact { display: none; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+  .split.open .artifact { display: flex; }
+  .art-top { flex: none; display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid var(--line); padding: 0 16px; overflow-x: auto; }
+  .art-top .el-statistic { padding: 9px 16px 9px 0; margin-right: 16px; white-space: nowrap; }
+  .art-tabs { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .art-tabs > .el-tabs { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .art-tabs .el-tabs__header { margin: 0; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .art-tabs .el-tabs__nav-wrap::after { background: transparent; height: 0; }
+  .art-tabs .el-tabs__item { height: 38px; line-height: 38px; padding: 0 10px; font-size: 11.5px; color: var(--muted); }
+  .art-tabs .el-tabs__item:hover { color: var(--ink-2); }
+  .art-tabs .el-tabs__item.is-active { color: var(--ink); font-weight: 500; }
+  .art-tabs .el-tabs__active-bar { background: var(--accent); height: 2px; }
+  .art-tabs .el-tabs__content { flex: 1; min-height: 0; overflow: auto; padding: 22px 26px 34px; }
+  .pane-inner { max-width: 900px; }
+  .pane-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pane-head h3 { font-size: 14px; font-weight: 600; margin-right: auto; }
+  .md-preview { font-size: 13px; line-height: 1.85; color: var(--ink-2); max-width: 820px; }
+  .md-preview h2 { font-size: 18px; color: var(--ink); font-weight: 600; padding-bottom: 7px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .md-preview h3 { font-size: 14.5px; color: var(--ink); margin: 20px 0 8px; }
+  .md-preview p { margin: 9px 0; }
+  .cite-tag { cursor: pointer; vertical-align: super; height: 17px !important; padding: 0 3px !important; }
+  .ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .ev-card .el-card__body { padding: 12px 13px; }
+  .ev-card h4 { font-size: 13px; line-height: 1.5; font-weight: 550; color: var(--ink); margin: 7px 0 5px; }
+  .ev-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+  .ev-claim { font-size: 12px; line-height: 1.7; color: var(--ink-2); }
+  .ev-quote { margin-top: 8px; padding: 8px 10px; border-radius: 5px; background: var(--panel-2); font-family: var(--mono); font-size: 10.5px; line-height: 1.65; color: var(--muted); }
+  .plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .plan-card h4 { font-size: 12.5px; font-weight: 550; margin-bottom: 6px; color: var(--ink); }
+  .plan-card p { font-size: 11px; color: var(--muted); line-height: 1.65; margin-bottom: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips .el-tag { font-family: var(--mono); font-size: 9.5px; }
+  .table-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .table-tools .grow { flex: 1; }
+  .table-wrap { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .el-table { --el-table-bg-color: var(--bg); --el-table-tr-bg-color: var(--bg); --el-table-header-bg-color: var(--panel-2); --el-table-border-color: var(--line); --el-table-row-hover-bg-color: var(--hover); --el-table-text-color: var(--ink-2); --el-table-header-text-color: var(--faint); font-size: 11.5px; }
+  .el-table th.el-table__cell { font-family: var(--mono); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; font-weight: 400; }
+  .el-table .cell { line-height: 1.55; }
+  .el-table td.title-cell { color: var(--ink); }
+  .table-pager { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .el-pagination { --el-pagination-bg-color: transparent; --el-pagination-button-disabled-bg-color: transparent; --el-pagination-hover-color: var(--accent); font-size: 11px; }
+  .el-pagination button, .el-pager li { background: transparent !important; color: var(--muted); }
+  .el-pager li.is-active { color: var(--accent) !important; }
+  .log-list .el-timeline-item__content { font-size: 12px; }
+  .log-line { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; color: var(--muted); font-size: 11.5px; }
+  .log-tool { font-family: var(--mono); font-size: 9.5px; color: var(--blue); background: var(--blue-dim); border: 1px solid var(--blue-line); border-radius: 3px; padding: 1px 5px; white-space: nowrap; }
+  .outline-row { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .outline-row.l1 { font-weight: 550; color: var(--ink); }
+  .outline-row.l2 { padding-left: 18px; color: var(--muted); }
+
+  /* ---------- 弹窗 / 抽屉 ---------- */
+  .el-overlay { background: var(--el-mask-color); }
+  .el-dialog.lit-dialog { background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 0; box-shadow: var(--shadow); overflow: hidden; }
+  .lit-dialog .el-dialog__header { padding: 15px 18px 11px; margin: 0; border-bottom: 1px solid var(--line); }
+  .lit-dialog .el-dialog__title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .lit-dialog .el-dialog__headerbtn { top: 10px; right: 10px; width: 30px; height: 30px; }
+  .lit-dialog .el-dialog__headerbtn .el-dialog__close { color: var(--muted); }
+  .lit-dialog .el-dialog__body { padding: 14px 18px 16px; color: var(--ink); }
+  .lit-dialog .el-form-item { margin-bottom: 12px; }
+  .lit-dialog .el-form-item__label { font-size: 11px; color: var(--muted); margin-bottom: 4px; line-height: 1.4; }
+  .lit-dialog .el-input__inner { height: 30px; }
+  .lit-dialog-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .lit-dialog-note { font-size: 10.5px; color: var(--faint); }
+  .el-drawer { --el-drawer-bg-color: var(--panel); --el-drawer-header-text-color: var(--ink); }
+  .el-drawer__header { margin-bottom: 0; padding: 14px 16px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 13px; font-weight: 550; }
+  .el-drawer__body { padding: 14px 16px; }
+  .preview-badge { position: fixed; right: 14px; bottom: 12px; z-index: 30; font-family: var(--mono); font-size: 10px; color: var(--muted); background: var(--panel); border: 1px solid var(--line-2); border-radius: 999px; padding: 4px 10px; box-shadow: var(--shadow); }
+  /* ---------- 流式布局：平板 / 手机 ---------- */
+  @media (max-width: 960px) {
+    .split.open { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1.15fr); }
+    .split.open .chatpane { border-right: 0; border-bottom: 1px solid var(--line); }
+    .art-tabs .el-tabs__content { padding: 16px 14px 24px; }
+    .side { width: 210px; flex-basis: 210px; }
+    .top-steps { display: none; }
+  }
+  @media (max-width: 760px) {
+    .shell { flex-direction: column; }
+    .side {
+      width: 100%; flex: none; max-height: none;
+      padding: 10px 12px 8px;
+      border-right: 0; border-bottom: 1px solid var(--line);
+    }
+    .brand { padding: 0 2px 8px; }
+    .new-btn { margin-bottom: 8px; }
+    .sec-label { padding: 0 2px 5px; }
+    .sess-list {
+      flex-direction: row; flex: none; overflow-x: auto; overflow-y: hidden;
+      gap: 6px; padding: 0 0 4px; scrollbar-width: none;
+    }
+    .sess-list::-webkit-scrollbar { display: none; }
+    .sess-item { flex: 0 0 auto; min-width: 148px; max-width: 62vw; background: var(--panel-2); }
+    .side > .sec-label[style] { margin-top: 6px !important; }
+    .survey-jump { padding: 6px 4px; }
+    .rail-foot {
+      flex-direction: row; align-items: center; gap: 8px;
+      margin-top: 6px; padding-top: 8px;
+    }
+    .model-card { flex: 1; min-width: 0; padding: 6px 8px; }
+    .user-row { flex: none; padding: 0; }
+    .user-row .name { display: none; }
+    .main { flex: 1; min-height: 0; }
+    .bar {
+      height: auto; min-height: 44px; padding: 7px 12px;
+      flex-wrap: wrap; gap: 6px;
+    }
+    .bar-title { flex: 1 1 auto; min-width: 0; gap: 6px; }
+    .bar-title b { max-width: 48vw; font-size: 12px; }
+    .bar-right { margin-left: auto; flex: 0 0 auto; }
+    .bar-right .el-button.is-text { display: none; }
+    .split { min-height: 0; }
+    .split.open { grid-template-columns: 1fr; grid-template-rows: minmax(0, .95fr) minmax(0, 1.3fr); }
+    .chat-scroll { padding: 14px 12px 8px; }
+    .chat-inner { gap: 10px; }
+    .msg-user, .msg-bot { max-width: 94%; }
+    .msg-user { padding: 9px 11px; font-size: 12.5px; }
+    .sugg-body { padding: 10px; gap: 8px; }
+    .sugg-grid { grid-template-columns: 1fr !important; }
+    .composer { padding: 8px 12px 10px; }
+    .comp-box { padding: 7px 9px 6px 10px; }
+    .comp-foot { font-size: 10.5px; }
+    .art-top { padding: 0 12px; }
+    .art-top .el-statistic { padding: 8px 12px 8px 0; margin-right: 12px; }
+    .art-tabs .el-tabs__header { padding: 0 6px; }
+    .art-tabs .el-tabs__item { height: 36px; line-height: 36px; padding: 0 8px; font-size: 11px; }
+    .art-tabs .el-tabs__content { padding: 14px 12px 22px; }
+    .pane-head h3 { flex: 1 1 100%; margin-right: 0; }
+    .ev-grid, .plan-grid { grid-template-columns: minmax(0, 1fr); }
+    .table-tools .el-input { max-width: none !important; flex: 1 1 150px; }
+    .table-wrap { overflow-x: auto; }
+    .table-wrap .el-table { min-width: 620px; }
+    .outline-row { font-size: 12px; }
+    .el-button--small { height: 30px; }
+    .el-message { min-width: 0; max-width: calc(100vw - 24px); }
+    .el-dialog.lit-dialog { width: calc(100vw - 24px) !important; max-width: 440px; margin-top: 8vh !important; --el-dialog-margin-top: 8vh; }
+    .el-drawer.rtl { width: 100% !important; max-width: 100vw; }
+    .el-drawer__body { padding: 12px; }
+    .preview-badge { right: 8px; bottom: 8px; font-size: 9px; padding: 3px 8px; }
+  }
+  @media (max-width: 420px) {
+    .brand .tag { display: none; }
+    .art-top .el-statistic:nth-child(n+4) { display: none; }
+    .sugg .el-button--small { padding: 0 8px; }
+    .bar-title b { max-width: 42vw; }
+  }
+</style>
+<style>
+  .top-steps { flex: 1; max-width: 440px; margin: 0 auto; }
+  .top-steps .el-step__head { font-size: 10px; }
+  .top-steps .el-step__icon { width: 16px; height: 16px; font-size: 9px; background: var(--panel-2); border-color: var(--line-2); color: var(--faint); }
+  .top-steps .el-step__icon.is-text { border-width: 1px; }
+  .top-steps .el-step__title { font-size: 11px; line-height: 18px; color: var(--muted); }
+  .top-steps .el-step__title.is-process { color: var(--ink); font-weight: 500; }
+  .top-steps .el-step__title.is-success { color: var(--ink-2); }
+  .top-steps .el-step__icon.is-success { background: var(--green-dim); border-color: var(--green-line); color: var(--green); }
+  .top-steps .el-step__line { background: var(--line-2); top: 8px !important; height: 1px !important; }
+  .top-steps .el-step.is-horizontal .el-step__line { top: 8px; }
+  .top-steps .el-step__arrow::before, .top-steps .el-step__arrow::after { display: none; }
+  .el-alert { --el-alert-padding: 10px 12px; --el-alert-title-font-size: 11px; --el-alert-description-font-size: 11.5px; border-radius: 8px; background: var(--blue-dim); border: 1px solid var(--blue-line); }
+  .el-alert .el-alert__title { color: var(--ink); font-weight: 550; }
+  .el-alert .el-alert__description { color: var(--muted); line-height: 1.65; margin: 3px 0 0; }
+  .sugg .el-button--small { height: 28px; }
+  .sugg .el-tag { height: 19px; }
+  .el-empty__image { width: 80px; }
+</style>
+
+</head>
+<body>
+<div id="app" v-cloak>
+<div class="shell">
+<aside class="side">
+  <div class="brand">
+    <span class="logo">L</span>
+    <b>LitAgent</b>
+    <span class="tag">WEB</span>
+  </div>
+  <el-button class="new-btn" type="primary" @click="toast('静态预览：不执行真实新建')">＋ 新建调研</el-button>
+
+  <div class="sec-label"><span>会话</span><span>{{ sessions.length }}</span></div>
+  <div class="sess-list">
+    <button class="sess-item" :class="{ on: s.active }" v-for="s in sessions" :key="s.id" @click="pickSession(s)">
+      <b>{{ s.title }}</b>
+      <small>{{ s.meta }}</small>
+    </button>
+  </div>
+
+  <div class="sec-label" style="margin-top:10px"><span>当前会话清单</span><span>{{ surveys.length }} 份</span></div>
+  <el-button text class="survey-jump" style="justify-content:space-between;width:100%" @click="drawerVisible = true">
+    查看检索清单 <span style="font-family:var(--mono);font-size:10px;color:var(--blue)">{{ surveyRows.length }} 篇</span>
+  </el-button>
+
+  <div class="rail-foot">
+    <div class="model-card">
+      <div class="mc-info">
+        <small>我的模型（仅本机）</small>
+        <b>{{ modelName }}</b>
+      </div>
+      <el-button size="small" circle text @click="settingsVisible = true" title="模型设置">⚙</el-button>
+    </div>
+    <div class="user-row">
+      <span class="avatar">{{ userName.slice(0, 1) }}</span>
+      <span class="name">{{ userName }} · 管理员</span>
+      <el-tooltip :content="theme === 'light' ? '切换为黑色背景' : '切换为白色背景'">
+        <el-button size="small" circle text @click="toggleTheme">{{ theme === 'light' ? '☀' : '☾' }}</el-button>
+      </el-tooltip>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="bar">
+    <div class="bar-title">
+      <b>LLM 智能体记忆机制研究现状</b>
+      <el-tag class="lit-blue">deep / mid</el-tag>
+    </div>
+    <el-steps class="top-steps" :active="4" finish-status="success" align-center>
+      <el-step title="规划"></el-step>
+      <el-step title="检索"></el-step>
+      <el-step title="大纲"></el-step>
+      <el-step title="成稿"></el-step>
+    </el-steps>
+    <div class="bar-right">
+      <el-button size="small" text @click="toast('已复制报告（演示）')">复制</el-button>
+      <el-button size="small" text @click="toast('导出 Markdown（演示）')">导出</el-button>
+      <el-button size="small" :type="artifactOpen ? 'primary' : 'default'" @click="artifactOpen = !artifactOpen">
+        {{ artifactOpen ? '收起产物' : '展开产物' }}
+      </el-button>
+    </div>
+  </header>
+
+  <div class="split" :class="{ open: artifactOpen }">
+    <section class="chatpane">
+      <div class="chat-scroll">
+        <div class="chat-inner">
+          <div class="msg-user">LLM 智能体记忆机制研究现状（2022 年以来）</div>
+          <div class="msg-bot">
+            我建议按深度调研执行：聚焦 2022 年以来的 A/B 类会议论文，拆解为记忆存储、检索式记忆、压缩与遗忘三个子问题。
+          </div>
+
+          <div class="sugg">
+            <div class="sugg-head">推荐调研方案 <span>CONFIRM TO RUN</span></div>
+            <div class="sugg-body">
+              <div class="sugg-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+                <div><el-tag size="small">模式</el-tag> <b style="font-size:12px">深度调研</b></div>
+                <div><el-tag size="small">档位</el-tag> <b style="font-size:12px">mid</b></div>
+                <div><el-tag size="small">时间范围</el-tag> <span style="font-size:11.5px">近 5 年 + 近半年预印本</span></div>
+                <div><el-tag size="small">会议等级</el-tag> <span style="font-size:11.5px">A/B 会（默认）</span></div>
+              </div>
+              <div class="sugg-reason">时间范围与会议等级均可在自由会话中继续调整；候选池约 15–30 篇，精读 12 篇。</div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:11.5px;color:var(--muted)">档位</span>
+                <el-select v-model="pickedLevel" size="small" style="width:150px">
+                  <el-option label="low · 快速" value="low"></el-option>
+                  <el-option label="mid · 均衡" value="mid"></el-option>
+                  <el-option label="high · 最全" value="high"></el-option>
+                </el-select>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <el-checkbox v-model="reuseA">复用清单：LLM 智能体记忆机制研究现状 · 86 篇</el-checkbox>
+                <el-checkbox v-model="reuseB">复用清单：检索增强生成中的引用溯源 · 42 篇</el-checkbox>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;margin-top:2px">
+                <el-button type="primary" size="small" @click="toast('静态预览：不执行真实任务')">开始深度调研</el-button>
+                <el-button size="small" @click="toast('静态预览：不执行真实任务')">改用仅搜集</el-button>
+                <span style="margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--faint)">预计 6 min</span>
+              </div>
+            </div>
+          </div>
+
+          <el-collapse style="width:100%">
+            <el-collapse-item title="本轮任务已完成：候选 26 篇 · 精读 12 篇 · 证据 46 条" name="done">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <el-tag type="success">调研完成</el-tag>
+                <span style="font-size:11.5px;color:var(--muted)">产物已生成在右侧，可切换到「产物」查看。</span>
+                <el-button size="small" text type="primary" @click="artifactOpen = true">打开产物</el-button>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
+        </div>
+      </div>
+
+      <footer class="composer">
+        <div class="comp-box">
+          <el-input v-model="draft" type="textarea" :rows="2" resize="none" placeholder="继续追问，或描述下一轮调研…"></el-input>
+          <div class="comp-row">
+            <el-tag size="small">Enter 发送</el-tag>
+            <el-tag size="small">Shift + Enter 换行</el-tag>
+            <span class="spacer"></span>
+            <el-button type="primary" size="small" circle @click="toast('静态预览：不发送消息')">↑</el-button>
+          </div>
+        </div>
+        <div class="comp-foot">
+          <span class="grow">当前为 Element Plus 静态视觉预览页，不连接任何后端接口。</span>
+        </div>
+      </footer>
+    </section>
+
+    <section class="artifact">
+      <div class="art-top">
+        <el-statistic v-for="s in stats" :key="s.label" :title="s.label" :value="s.value"></el-statistic>
+      </div>
+      <div class="art-tabs">
+        <el-tabs v-model="activeTab">
+          <el-tab-pane label="报告" name="report">
+            <div class="pane-inner">
+              <div class="pane-head">
+                <h3>LLM 智能体记忆机制研究综述</h3>
+                <el-tag class="lit-blue">deep / mid</el-tag>
+                <el-tag type="success">已完成</el-tag>
+                <el-button size="small" text @click="toast('已复制报告（演示）')">复制</el-button>
+                <el-button size="small" text @click="toast('已导出 Markdown（演示）')">导出</el-button>
+              </div>
+              <div class="md-preview">
+                <h2>摘要</h2>
+                <p>大语言模型智能体的记忆机制正从“上下文窗口扩展”转向“可检索、可压缩、可反思的分层记忆架构”<el-tag size="small" class="lit-blue cite-tag" @click="activeTab = 'evidence'">[e1]</el-tag>。本文综述 2022 年以来 A/B 类会议中的 26 篇代表性工作<el-tag size="small" class="lit-blue cite-tag" @click="activeTab = 'evidence'">[e2]</el-tag>，并按存储介质、写入策略与遗忘机制三个维度进行归纳。</p>
+                <h2>1. 研究背景与问题界定</h2>
+                <p>单次上下文窗口难以承载长程交互中的状态一致性需求，因而出现了以向量检索、结构化摘要和参数化记忆为代表的多种方案。现有评测在任务类型与记忆粒度上仍不统一，跨任务迁移能力缺乏系统比较。</p>
+                <h2>2. 主要技术路线</h2>
+                <p>检索式记忆在开放域问答中表现稳定；分层摘要更适用于长对话；反思式记忆则在多步规划任务中带来显著提升，但代价是额外的推理开销。</p>
+              </div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane name="log">
+            <template #label>思考过程</template>
+            <div class="pane-inner">
+              <div class="pane-head"><h3>执行过程</h3><el-tag type="success">全部完成</el-tag></div>
+              <el-timeline class="log-list">
+                <el-timeline-item v-for="g in logs" :key="g.phase" :timestamp="g.time" placement="top" :type="g.type">
+                  <b style="font-size:12.5px">{{ g.phase }}</b>
+                  <span style="font-family:var(--mono);font-size:9.5px;color:var(--faint);margin-left:6px">{{ g.en }}</span>
+                  <div style="margin-top:6px">
+                    <div class="log-line" v-for="(l, i) in g.lines" :key="i">
+                      <span class="log-tool">{{ l.tool }}</span><span>{{ l.text }}</span>
+                    </div>
+                  </div>
+                </el-timeline-item>
+              </el-timeline>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane name="evidence">
+            <template #label>证据库 <span style="font-family:var(--mono);font-size:9.5px;color:var(--faint);margin-left:3px">{{ evidence.length }}</span></template>
+            <div class="pane-inner">
+              <div class="table-tools">
+                <el-input v-model="evSearch" size="small" placeholder="搜索论断、论文或引文" style="max-width:280px" clearable></el-input>
+                <span style="font-size:11px;color:var(--muted)">共 {{ evidence.length }} 条证据</span>
+              </div>
+              <div class="ev-grid">
+                <el-card v-for="e in filteredEvidence" :key="e.id" class="ev-card" shadow="never">
+                  <div class="ev-meta">
+                    <el-tag class="lit-blue">{{ e.id }}</el-tag>
+                    <el-tag>{{ e.arxiv }}</el-tag>
+                    <el-tag type="warning">{{ e.rank }}</el-tag>
+                  </div>
+                  <h4>{{ e.title }}</h4>
+                  <div class="ev-meta">
+                    <span style="font-family:var(--mono);font-size:9.5px;color:var(--faint)">{{ e.authors }} · {{ e.venue }}</span>
+                  </div>
+                  <div class="ev-claim">{{ e.claim }}</div>
+                  <div class="ev-quote">"{{ e.quote }}"</div>
+                </el-card>
+              </div>
+              <el-empty v-if="!filteredEvidence.length" description="没有匹配的证据"></el-empty>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="大纲" name="outline">
+            <div class="pane-inner">
+              <div class="pane-head"><h3>综述大纲</h3><el-tag class="lit-blue">4 个一级章节</el-tag></div>
+              <div class="outline-row l1"><span>1. 研究背景与问题界定</span><el-tag class="lit-blue">[e1]</el-tag></div>
+              <div class="outline-row l2"><span>1.1 长程交互中的状态一致性</span></div>
+              <div class="outline-row l2"><span>1.2 记忆粒度与评测口径</span></div>
+              <div class="outline-row l1"><span>2. 主要技术路线</span><el-tag class="lit-blue">[e3]</el-tag></div>
+              <div class="outline-row l1"><span>3. 评测基准与实验结论</span><el-tag class="lit-blue">[e5]</el-tag></div>
+              <div class="outline-row l1"><span>4. 开放问题与未来方向</span></div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="计划" name="plan">
+            <div class="pane-inner">
+              <div class="pane-head"><h3>研究计划</h3><el-tag type="success">plan 已完成</el-tag></div>
+              <el-alert type="info" :closable="false" show-icon title="研究边界" description="聚焦 2022 年以来的 A/B 类会议论文，覆盖 LLM 智能体的存储、检索、压缩与遗忘机制；不讨论纯参数化微调方案。" style="margin-bottom:12px"></el-alert>
+              <div class="plan-grid">
+                <el-card v-for="q in plan" :key="q.id" class="plan-card" shadow="never">
+                  <div class="ev-meta"><el-tag class="lit-blue">{{ q.id }}</el-tag></div>
+                  <h4>{{ q.question }}</h4>
+                  <p>{{ q.rationale }}</p>
+                  <div class="chips">
+                    <el-tag v-for="c in q.queries" :key="c">{{ c }}</el-tag>
+                  </div>
+                </el-card>
+              </div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane name="survey">
+            <template #label>清单 <span style="font-family:var(--mono);font-size:9.5px;color:var(--faint);margin-left:3px">{{ surveyRows.length }}</span></template>
+            <div class="pane-inner">
+              <div class="pane-head">
+                <h3>检索清单</h3>
+                <el-tag>survey / mid</el-tag>
+                <el-tag type="success">{{ surveyRows.length }} 篇</el-tag>
+                <el-tag type="warning">待确认 1*</el-tag>
+              </div>
+              <div class="table-tools">
+                <el-input v-model="surveySearch" size="small" placeholder="按标题 / arXiv / 作者筛选" style="max-width:250px" clearable></el-input>
+                <el-select v-model="rankFilter" size="small" style="width:120px">
+                  <el-option label="全部等级" value="all"></el-option>
+                  <el-option label="仅 A 类" value="A"></el-option>
+                  <el-option label="仅 B 类" value="B"></el-option>
+                </el-select>
+                <span class="grow"></span>
+                <el-button size="small" @click="toast('已导出 .jsonl（演示）')">导出 .jsonl</el-button>
+                <el-button size="small" @click="drawerVisible = true">打开抽屉</el-button>
+              </div>
+              <div class="table-wrap">
+                <el-table :data="filteredSurvey" size="small" style="width:100%">
+                  <el-table-column prop="idx" label="#" width="46"></el-table-column>
+                  <el-table-column prop="year" label="年份" width="60"></el-table-column>
+                  <el-table-column prop="arxiv" label="arXiv" width="100">
+                    <template #default="{ row }"><span style="font-family:var(--mono);font-size:10px;color:var(--muted)">{{ row.arxiv }}</span></template>
+                  </el-table-column>
+                  <el-table-column prop="title" label="标题" min-width="230">
+                    <template #default="{ row }"><span style="color:var(--ink)">{{ row.title }}</span></template>
+                  </el-table-column>
+                  <el-table-column label="发表处" min-width="170">
+                    <template #default="{ row }">
+                      <el-tag :type="row.status === 'published' ? 'success' : (row.status === 'accepted' ? 'warning' : 'info')">
+                        {{ row.venue }}<span v-if="row.starred">*</span>
+                      </el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="等级" width="64">
+                    <template #default="{ row }">
+                      <el-tag :class="row.rank === 'B' ? 'lit-blue' : ''">{{ row.rank }}</el-tag>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
+              <div class="table-pager">
+                <el-pagination layout="prev, pager, next" :total="filteredSurvey.length" :page-size="8" small></el-pagination>
+              </div>
+              <div style="margin-top:8px;font-size:11px;color:var(--faint)">* 表示 comment 显示已发表/已录用，但 OpenAlex 未检索到对应记录，状态待确认。</div>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </section>
+  </div>
+</main>
+</div>
+
+<el-drawer v-model="drawerVisible" title="清单浏览" size="560px" append-to-body>
+  <div class="table-tools">
+    <el-tag>survey / mid</el-tag>
+    <el-tag type="success">{{ surveyRows.length }} 篇</el-tag>
+    <span style="font-size:11px;color:var(--muted)">共 1 份清单</span>
+  </div>
+  <div class="table-wrap">
+    <el-table :data="surveyRows.slice(0, 6)" size="small">
+      <el-table-column prop="arxiv" label="arXiv" width="100"></el-table-column>
+      <el-table-column prop="title" label="标题" min-width="200"></el-table-column>
+      <el-table-column label="等级" width="60">
+        <template #default="{ row }"><el-tag :class="row.rank === 'B' ? 'lit-blue' : ''">{{ row.rank }}</el-tag></template>
+      </el-table-column>
+    </el-table>
+  </div>
+</el-drawer>
+
+<el-dialog v-model="settingsVisible" title="模型设置（仅本机）" width="440px" class="lit-dialog" append-to-body>
+  <el-form label-position="top" @submit.prevent>
+    <el-form-item label="API Key（必填，只保存在本浏览器）">
+      <el-input v-model="settingsForm.api_key" type="password" show-password placeholder="sk-..."></el-input>
+    </el-form-item>
+    <el-form-item label="Base URL（必填）">
+      <el-input v-model="settingsForm.base_url" placeholder="https://api.example.com/v1"></el-input>
+    </el-form-item>
+    <el-form-item label="模型（必填）">
+      <el-input v-model="settingsForm.model" placeholder="deepseek-v4.1-flash"></el-input>
+    </el-form-item>
+    <div class="lit-dialog-actions">
+      <el-button type="primary" @click="toast('已保存到本浏览器（演示）'); settingsVisible = false">保存到本浏览器</el-button>
+      <el-button @click="settingsForm = { api_key: '', base_url: '', model: '' }">清除</el-button>
+      <span class="lit-dialog-note">Key 不会上传服务器</span>
+    </div>
+  </el-form>
+</el-dialog>
+
+<div class="preview-badge">STATIC PREVIEW · Vue 3 + Element Plus 2.8.4</div>
+
+</div>
+<script src="/vendor/vue.global.prod.js"></script>
+<script src="/vendor/element-plus.full.min.js"></script>
+<script src="/vendor/element-plus.locale.zh-cn.js"></script>
+<script>
+(function () {
+  "use strict";
+  var app = Vue.createApp({
+    data: function () {
+      return {
+        theme: "light",
+        artifactOpen: true,
+        activeTab: "report",
+        modelName: "deepseek-v4.1-flash",
+        userName: "林墨",
+        draft: "",
+        pickedLevel: "mid",
+        reuseA: true,
+        reuseB: false,
+        evSearch: "",
+        surveySearch: "",
+        rankFilter: "all",
+        drawerVisible: false,
+        settingsVisible: false,
+        settingsForm: {
+          api_key: "sk-demo-••••••••••••",
+          base_url: "https://api.ystool.top/v1",
+          model: "deepseek-v4.1-flash"
+        },
+        sessions: [
+          { id: "1", title: "LLM 智能体记忆机制研究", meta: "报告 · 46 证据 · 1 清单", active: true },
+          { id: "2", title: "RAG 引用溯源与事实性评测", meta: "报告 · 28 证据", active: false },
+          { id: "3", title: "代码智能体工具调用可靠性", meta: "清单 142 篇", active: false },
+          { id: "4", title: "多模态检索增强生成", meta: "空会话", active: false }
+        ],
+        surveys: [{ id: "sv-1" }],
+        stats: [
+          { label: "TOKENS", value: "128,450" },
+          { label: "步数", value: "32" },
+          { label: "候选篇数", value: "26" },
+          { label: "证据卡", value: "46" },
+          { label: "引用问题", value: "0" }
+        ],
+        logs: [
+          {
+            phase: "规划", en: "PLAN", time: "14:01 · COMPLETED", type: "success",
+            lines: [
+              { tool: "update_plan", text: "拆解 3 个子问题：记忆存储、检索式记忆、压缩与遗忘" },
+              { tool: "propose_run", text: "建议深度调研 · mid 档位 · 8 篇精读" }
+            ]
+          },
+          {
+            phase: "检索", en: "COLLECT", time: "14:02 · COMPLETED", type: "success",
+            lines: [
+              { tool: "search_arxiv", text: "L0 原式检索：新增 18 篇，累计 18 篇" },
+              { tool: "search_arxiv", text: "L1 放宽检索：新增 8 篇，累计 26 篇" },
+              { tool: "publish_check", text: "OpenAlex 匹配 24 篇 · comment 待确认 1 篇（*）" }
+            ]
+          },
+          {
+            phase: "大纲", en: "OUTLINE", time: "14:04 · COMPLETED", type: "success",
+            lines: [{ tool: "write_outline", text: "生成 4 个一级章节、11 个二级小节" }]
+          },
+          {
+            phase: "成稿", en: "REPORT", time: "14:07 · COMPLETED", type: "success",
+            lines: [{ tool: "write_report", text: "写入报告 6,820 字，引用校验通过（0 个问题）" }]
+          }
+        ],
+        evidence: [
+          { id: "e1", arxiv: "2504.19413", rank: "A", authors: "Wang et al.", venue: "ACL 2025", title: "Hierarchical Memory for Long-Horizon LLM Agents", claim: "分层记忆架构将长期目标与即时状态解耦，在长对话任务中提升 12.4% 成功率。", quote: "We decouple episodic and semantic memory into a two-tier store..." },
+          { id: "e2", arxiv: "2402.07927", rank: "A", authors: "Liu et al.", venue: "ICLR 2025", title: "Retrieval-Augmented Agent Memory with Reflective Summaries", claim: "反思式摘要可在不更新参数的情况下缓解跨会话记忆漂移。", quote: "Reflective summaries act as a compact index over prior trajectories..." },
+          { id: "e3", arxiv: "2310.08560", rank: "B", authors: "Chen et al.", venue: "EMNLP 2024", title: "Compress, Forget, Recall: Budgeted Memory for LLM Agents", claim: "基于重要度的记忆淘汰策略在固定 token 预算下优于滑动窗口。", quote: "A budgeted retention score balances recency and task relevance..." },
+          { id: "e4", arxiv: "2411.02371", rank: "A", authors: "Zhao et al.", venue: "NeurIPS 2025", title: "Vector Memory Stores Are Not All You Need", claim: "结构化符号记忆在精确状态追踪任务上显著优于纯向量检索。", quote: "Symbolic slots preserve exact entity attributes across turns..." },
+          { id: "e5", arxiv: "2502.06114", rank: "B", authors: "Kim et al.", venue: "ACL 2025", title: "Benchmarking Long-Term Memory Consistency in Agents", claim: "现有基准在干扰项注入后平均一致率下降 23%，暴露评测盲区。", quote: "We inject contradictory facts to probe consistency over 50 turns..." },
+          { id: "e6", arxiv: "2406.11903", rank: "A", authors: "Patel et al.", venue: "ICML 2025", title: "Working Memory Compression for Tool-Using Agents", claim: "工具调用轨迹压缩可降低 41% 上下文占用且保持规划质量。", quote: "Tool observations are abstracted into typed state deltas..." }
+        ],
+        plan: [
+          { id: "SQ1", question: "LLM 智能体的记忆应存储哪些内容？", rationale: "区分情景记忆、语义记忆与工作记忆，明确各类信息的写入时机。", queries: ['abs:"agent memory" AND abs:hierarchical', 'abs:"episodic memory" AND abs:"large language model"'] },
+          { id: "SQ2", question: "检索式记忆与反思式记忆的取舍是什么？", rationale: "对比不同写入/检索策略在长对话与多步规划任务中的效果与成本。", queries: ['abs:"retrieval augmented" AND abs:"agent memory"', 'abs:"reflective" AND abs:"agent"'] },
+          { id: "SQ3", question: "现有评测如何衡量记忆一致性？", rationale: "梳理基准任务、干扰注入方式以及跨会话一致性指标。", queries: ['abs:"memory consistency" AND abs:benchmark', 'abs:"long-term memory" AND abs:agent'] }
+        ],
+        surveyRows: [
+          { idx: "01", year: 2025, arxiv: "2504.19413", title: "Hierarchical Memory for Long-Horizon LLM Agents", venue: "ACL · A", rank: "A", status: "accepted", starred: false },
+          { idx: "02", year: 2025, arxiv: "2402.07927", title: "Retrieval-Augmented Agent Memory with Reflective Summaries", venue: "ICLR · A", rank: "A", status: "published", starred: false },
+          { idx: "03", year: 2024, arxiv: "2310.08560", title: "Compress, Forget, Recall: Budgeted Memory for LLM Agents", venue: "EMNLP · B", rank: "B", status: "accepted", starred: false },
+          { idx: "04", year: 2025, arxiv: "2411.02371", title: "Vector Memory Stores Are Not All You Need", venue: "NeurIPS · A", rank: "A", status: "published", starred: false },
+          { idx: "05", year: 2025, arxiv: "2502.06114", title: "Benchmarking Long-Term Memory Consistency in Agents", venue: "ACL · B", rank: "B", status: "accepted", starred: false },
+          { idx: "06", year: 2025, arxiv: "2406.11903", title: "Working Memory Compression for Tool-Using Agents", venue: "ICML · A", rank: "A", status: "published", starred: false },
+          { idx: "07", year: 2024, arxiv: "2403.05612", title: "Episodic Memory Graphs for Multi-Session Dialogue Agents", venue: "AAAI · A", rank: "A", status: "preprint", starred: true },
+          { idx: "08", year: 2024, arxiv: "2311.10491", title: "Forgetting Curves for LLM Agent Memory", venue: "EMNLP · B", rank: "B", status: "accepted", starred: false }
+        ]
+      };
+    },
+    computed: {
+      filteredEvidence: function () {
+        var q = (this.evSearch || "").trim().toLowerCase();
+        if (!q) return this.evidence;
+        return this.evidence.filter(function (e) {
+          return (e.title + " " + e.claim + " " + e.arxiv).toLowerCase().indexOf(q) >= 0;
+        });
+      },
+      filteredSurvey: function () {
+        var q = (this.surveySearch || "").trim().toLowerCase();
+        var rank = this.rankFilter;
+        return this.surveyRows.filter(function (r) {
+          if (rank !== "all" && r.rank !== rank) return false;
+          if (!q) return true;
+          return (r.title + " " + r.arxiv + " " + r.venue).toLowerCase().indexOf(q) >= 0;
+        });
+      }
+    },
+    methods: {
+      toggleTheme: function () {
+        this.theme = this.theme === "light" ? "dark" : "light";
+        document.documentElement.dataset.theme = this.theme;
+      },
+      toast: function (msg) {
+        ElementPlus.ElMessage({ message: msg, type: "success", duration: 1600 });
+      },
+      pickSession: function (s) {
+        this.sessions.forEach(function (x) { x.active = x.id === s.id; });
+        this.toast("静态预览：选中会话「" + s.title + "」");
+      }
+    }
+  });
+  app.use(ElementPlus, { locale: ElementPlusLocaleZhCn });
+  app.mount("#app");
+})();
+
+</script>
+</body>
+</html>

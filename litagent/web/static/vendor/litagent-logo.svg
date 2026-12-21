@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 40" width="168" height="40" role="img" aria-label="LitAgent">
+  <title>LitAgent</title>
+  <desc>横向组合：彩色图形标记 + 双色字标。</desc>
+  <!-- 图形标记 -->
+  <rect x="13" y="14" width="14" height="20" rx="3" fill="#f4a259" transform="rotate(-18 20 34)"/>
+  <rect x="13" y="14" width="14" height="20" rx="3" fill="#e76f51" transform="rotate(18 20 34)"/>
+  <rect x="13" y="14" width="14" height="20" rx="3" fill="#2a9d8f" transform="rotate(0 20 34)"/>
+  <g stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" opacity=".85">
+    <path d="M16.5 20 H23.5"/>
+    <path d="M16.5 24.5 H21.5"/>
+  </g>
+  <path d="M31 3.5 L33.1 6.9 L36.5 9 L33.1 11.1 L31 14.5 L28.9 11.1 L25.5 9 L28.9 6.9 Z" fill="#5b5bd6"/>
+  <!-- 字标：Lit 墨色，Agent 靛蓝 -->
+  <text x="50" y="28"
+        font-family="Inter, 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+        font-size="23" font-weight="600" letter-spacing="-0.4">
+    <tspan fill="#1f2937">Lit</tspan><tspan fill="#5b5bd6">Agent</tspan>
+  </text>
+</svg>
