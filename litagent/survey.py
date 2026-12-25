@@ -252,17 +252,13 @@ def run_survey(
     # 2) 检索 + 逐级放宽（纯代码，不消耗模型额度）
     _phase(on_phase, "collect", "start", queries=len(queries))
     window = spec.timeframe or parse_timeframe(spec.topic)
-    rank_ranks = (
-        spec.ranks.ranks
-        if spec.ranks is not None and spec.ranks.explicit
-        else None
-    )
+    rank_scope = spec.ranks
     papers, provenance = run_ladder(
         query_groups,
         spec.target_min,
         spec.target_max,
         should_stop=should_stop,
-        keep=lambda paper: window.keep(paper, ranks=rank_ranks),
+        keep=lambda paper: window.keep(paper, ranks=rank_scope),
         on_progress=on_progress,
     )
     raw_papers = [dict(paper) for paper in papers]

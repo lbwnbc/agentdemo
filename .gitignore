@@ -15,6 +15,7 @@ config/users.json
 # IDE
 .idea/
 .vscode/
+.trae/
 
 # 运行产物
 workspace/

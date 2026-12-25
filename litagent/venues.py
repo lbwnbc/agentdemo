@@ -252,31 +252,66 @@ def _venue_year(paper):
 
 @dataclass(frozen=True)
 class RankScope:
-    """候选论文的会议等级范围；explicit=True 表示用户明确指定了等级。"""
+    """候选论文的会议等级范围。
+
+    ranks 是允许的正式论文等级（空元组表示不收正式论文）；
+    preprints 表示是否纳入近半年预印本；
+    explicit=True 表示由用户/模型明确指定，而非默认覆盖规则。
+    """
 
     ranks: tuple = ELIGIBLE_RANKS
     label: str = "A/B 会（默认）"
     explicit: bool = False
+    preprints: bool = True
 
 
 def default_rank_scope():
     """用户没有提等级要求时的默认：A/B 会 + 近半年预印本。"""
-    return RankScope(ELIGIBLE_RANKS, "A/B 会（默认）", False)
+    return RankScope(ELIGIBLE_RANKS, "A/B 会（默认）", False, True)
+
+
+def rank_scope_values(scope):
+    """序列化成前端/模型用的 values 列表；含预印本时附加 "preprint"。"""
+    values = list(scope.ranks)
+    if scope.preprints:
+        values.append("preprint")
+    return values
 
 
 def rank_scope_from_values(values):
-    """把模型/前端给的等级列表校验成 RankScope；空或非法返回 None。"""
+    """把模型/前端给的等级列表校验成 RankScope；空或非法返回 None。
+
+    取值既可以是 "A"/"B"/"C"，也可以包含 "preprint" 表示纳入预印本。
+    """
     if isinstance(values, str):
         values = [values]
     picked = []
+    preprints = False
     for raw in values or []:
-        rank = str(raw or "").strip().upper()
+        token = str(raw or "").strip()
+        rank = token.upper()
+        if token.lower() in ("preprint", "预印本"):
+            preprints = True
+            continue
         if rank in VALID_RANKS and rank not in picked:
             picked.append(rank)
-    if not picked:
+    if not picked and not preprints:
         return None
     picked.sort()
-    return RankScope(tuple(picked), "仅 {} 会".format("、".join(picked)), True)
+    if preprints and not picked:
+        label = "仅预印本"
+    elif preprints:
+        if picked == ["A", "B"]:
+            label = "A+B 会+预印本"
+        else:
+            label = "{} 会+预印本".format("+".join(picked))
+    elif picked == ["A"]:
+        label = "仅 A 会"
+    elif picked == ["A", "B"]:
+        label = "仅 A 和 B 会"
+    else:
+        label = "仅 {} 会".format("、".join(picked))
+    return RankScope(tuple(picked), label, True, preprints)
 
 
 def keep_candidate(paper, window=None, now=None, ranks=None):
@@ -284,23 +319,29 @@ def keep_candidate(paper, window=None, now=None, ranks=None):
 
     - 两条准入条件相互独立：A/B 会论文不受半年限制，预印本不看会议等级；
     - window 为用户显式指定的时间范围（date 起止），对两条条件同时生效；
-    - ranks 为用户显式指定的会议等级（如 ("A",)）；指定后只收这些等级，
-      不再收预印本，避免「只要 A 会」时混入未发表预印本；
+    - ranks 为 RankScope（或旧的等级列表）；RankScope 同时表达允许的正式
+      论文等级与是否纳入预印本，例如「仅 A 会」只收 A 会、「仅预印本」只收
+      预印本、「A+B 会+预印本」两者都收；
     - 未指定 window 时，A/B 会论文按近 AB_RECENT_YEARS 年判断，预印本按近
       RECENT_DAYS 天判断；
     - 已发表但不在 CCF A/B 名单、以及“已录用但未见刊”的论文都排除。
     """
     now = now or datetime.now()
     today = now.date()
-    allowed = tuple(ranks) if ranks else ELIGIBLE_RANKS
-    explicit_ranks = bool(ranks)
+    if isinstance(ranks, RankScope):
+        scope = ranks
+    elif ranks:
+        scope = rank_scope_from_values(list(ranks)) or default_rank_scope()
+    else:
+        scope = default_rank_scope()
+    allowed = scope.ranks
 
     def covered(day):
         if window is None:
             return True
         return window.start <= day <= window.end
 
-    if paper.get("venue_rank") in allowed:
+    if allowed and paper.get("venue_rank") in allowed:
         year = _venue_year(paper)
         if year is not None:
             day = date(year, 1, 1)
@@ -314,8 +355,8 @@ def keep_candidate(paper, window=None, now=None, ranks=None):
             return today - timedelta(days=365 * AB_RECENT_YEARS) <= day <= today
         return covered(day)
 
-    if explicit_ranks:
-        # 用户指定了等级：只收指定等级的正式论文，不再放宽到预印本
+    if not scope.preprints:
+        # 未选择预印本：只收上面指定等级的正式论文
         return False
 
     if paper.get("pub_status") != "preprint":

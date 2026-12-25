@@ -673,17 +673,13 @@ def run_workflow(
                 provenance = {"status": "resumed", "count": len(candidates)}
             else:
                 window = spec.timeframe
-                rank_ranks = (
-                    spec.ranks.ranks
-                    if spec.ranks is not None and spec.ranks.explicit
-                    else None
-                )
+                rank_scope = spec.ranks
                 candidates, provenance = run_ladder(
                     plan_query_groups(store.plan),
                     spec.target_min,
                     spec.target_max,
                     should_stop=should_stop,
-                    keep=lambda paper: window.keep(paper, ranks=rank_ranks),
+                    keep=lambda paper: window.keep(paper, ranks=rank_scope),
                     on_progress=on_progress,
                 )
                 if provenance.get("stopped"):

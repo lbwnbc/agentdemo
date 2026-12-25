@@ -43,6 +43,90 @@ def append_run(stop_reason, steps, usage):
     )
 
 
+def append_suggestion_dismissed(topic=""):
+    """记录用户取消了最新一张建议卡片，供后续对话提示模型重新提案。"""
+    _append(
+        {
+            "type": "suggestion_dismissed",
+            "created_at": _now(),
+            "topic": str(topic or "")[:200],
+        }
+    )
+
+
+def latest_suggestion_state():
+    """返回最新一张建议卡片的状态：None / "pending" / "dismissed"。"""
+    state = None
+    for record in _load_records():
+        if record.get("type") == "suggestion_dismissed":
+            state = "dismissed"
+            continue
+        if record.get("type") != "message":
+            continue
+        message = record.get("message") or {}
+        if message.get("role") != "tool":
+            continue
+        try:
+            data = json.loads(message.get("content") or "")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("suggestion"), dict):
+            state = "pending"
+    return state
+
+
+def suggestion_history():
+    """按出现顺序返回会话中的建议卡片及取消状态。"""
+    items = []
+    for record in _load_records():
+        if record.get("type") == "suggestion_dismissed":
+            topic = str(record.get("topic") or "")[:200]
+            matched = None
+            for item in reversed(items):
+                if item["dismissed"]:
+                    continue
+                if not topic or str(item["suggestion"].get("topic") or "")[:200] == topic:
+                    matched = item
+                    break
+            if matched is None:
+                for item in reversed(items):
+                    if not item["dismissed"]:
+                        matched = item
+                        break
+            if matched is not None:
+                matched["dismissed"] = True
+            continue
+        if record.get("type") != "message":
+            continue
+        message = record.get("message") or {}
+        if message.get("role") != "tool":
+            continue
+        try:
+            data = json.loads(message.get("content") or "")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("suggestion"), dict):
+            items.append(
+                {
+                    "suggestion": data["suggestion"],
+                    "created_at": record.get("created_at") or "",
+                    "dismissed": False,
+                }
+            )
+    return items
+
+
+def latest_pending_suggestion():
+    """返回最新一张尚未取消的建议卡片数据及创建时间；没有则返回 None。"""
+    for item in reversed(suggestion_history()):
+        if not item["dismissed"]:
+            return {
+                "suggestion": item["suggestion"],
+                "created_at": item["created_at"],
+            }
+    return None
+
+
 def _load_records():
     path = session_path()
     if not path.exists():

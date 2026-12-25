@@ -153,6 +153,10 @@
   .session-item .s-name {
     display: flex; align-items: center; font-size: 14px; font-weight: 500;
     color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding-right: 22px;
+  }
+  .session-item .s-title {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .session-item.active .s-name { color: var(--ink); }
   .session-item .s-meta {
@@ -160,12 +164,17 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .session-item .s-del {
-    margin-left: auto; flex: none; width: 18px; height: 18px; line-height: 17px;
+    position: absolute; right: 5px; top: 8px;
+    width: 18px; height: 18px; line-height: 17px;
     text-align: center; border-radius: 5px; color: var(--muted); font-size: 13px;
     opacity: 0; transition: opacity .12s, color .12s, background .12s;
   }
-  .session-item:hover .s-del { opacity: 1; }
+  .session-item:hover .s-del,
+  .session-item:focus-within .s-del { opacity: 1; }
   .session-item .s-del:hover { background: var(--red-dim); color: var(--red); }
+  @media (hover: none) {
+    .session-item .s-del { opacity: 1; }
+  }
   .session-item .tag-temp {
     margin-left: 5px; padding: 0 5px; border-radius: 4px;
     background: var(--blue-dim); color: var(--blue); font-size: 9.5px; font-weight: 500;
@@ -233,8 +242,9 @@
     font-size: 12.5px; font-weight: 550; color: var(--ink);
     max-width: 240px; overflow: hidden; text-overflow: ellipsis;
   }
-  .pipeline { display: flex; align-items: center; margin: 0 auto; min-width: 0; overflow: hidden; }
   .phases { display: flex; align-items: center; flex-wrap: nowrap; gap: 0; }
+  .chat-progress { align-self: flex-start; display: flex; align-items: center; gap: 10px; max-width: 100%; }
+  .chat-progress .phases, .chat-sender .phases { flex-wrap: wrap; row-gap: 4px; }
   .phase {
     position: relative; display: flex; align-items: center; gap: 5px;
     padding: 0; border: 0; border-radius: 0; background: transparent;
@@ -246,14 +256,12 @@
     width: 10px; height: 1px; background: var(--line-2);
   }
   .phase .top { display: flex; align-items: center; gap: 5px; }
-  .phase .dot { display: none; }
   .phase .idx {
     width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center;
     border: 1px solid var(--line-2); color: var(--faint); background: var(--panel-2);
     font-family: var(--mono); font-size: 8.5px; flex: none;
   }
   .phase .name { font-size: 11px; font-weight: 500; }
-  .phase .sub { margin: 0; font-family: var(--mono); font-size: 9px; color: var(--faint); }
   .phase .state {
     margin: 0 0 0 4px; padding: 0; border: 0; max-width: 120px;
     font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -271,7 +279,7 @@
   .phase[data-status="stopped"] .idx { background: var(--warn-dim); color: var(--warn); border-color: var(--warn-line); }
   .phase[data-partial="1"] .idx { background: var(--warn-dim); color: var(--warn); border-color: var(--warn-line); }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
-  .bar-right, .chatbar-right { display: flex; align-items: center; gap: 4px; flex: none; }
+  .bar-right, .chatbar-right { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
   .tool-btn {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 5px 9px; border-radius: 6px; border: 1px solid transparent;
@@ -279,10 +287,7 @@
   }
   .tool-btn:hover { background: var(--hover); color: var(--ink); }
   .tool-btn.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-dim); }
-  .artifact-toggle .at-dot {
-    width: 6px; height: 6px; border-radius: 50%; background: var(--faint);
-  }
-  .artifact-toggle.active .at-dot { background: var(--accent); }
+  .artifact-toggle .at-icon { width: 14px; height: 14px; flex: none; display: block; }
 
   /* ---------- 双栏 ---------- */
   .split {
@@ -309,7 +314,7 @@
   }
   .chat-msg.user {
     align-self: flex-end; background: var(--panel-2); border: 1px solid var(--line-2);
-    border-radius: 10px 10px 3px 10px; color: var(--ink);
+    border-radius: 10px 10px 3px 10px; color: var(--ink-2); line-height: 1.75;
   }
   .chat-msg.assistant {
     align-self: flex-start; background: transparent; border: 0;
@@ -335,7 +340,7 @@
     background: transparent; border: 0; padding: 0; color: var(--ink-2);
     white-space: pre; word-break: normal;
   }
-  .chat-sender { align-self: flex-start; display: flex; align-items: center; margin-bottom: -6px; }
+  .chat-sender { align-self: flex-start; display: flex; align-items: center; gap: 10px; max-width: 100%; margin-bottom: -6px; }
   .chat-avatar {
     display: block; width: 36px; height: 36px; border-radius: 50%;
     object-fit: cover; object-position: 50% 35%; flex: none;
@@ -353,13 +358,21 @@
     background: var(--panel); overflow: hidden;
   }
   .chat-suggest .cs-title {
-    display: flex; align-items: center; gap: 6px;
-    padding: 10px 12px; background: var(--panel-2); border-bottom: 1px solid var(--line);
+    position: relative; display: flex; align-items: center; gap: 6px;
+    padding: 10px 40px 10px 12px; background: var(--panel-2); border-bottom: 1px solid var(--line);
     font-size: 12px; font-weight: 550; color: var(--ink);
   }
   .chat-suggest .cs-title::before {
     content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none;
   }
+  .chat-suggest button.cs-close {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px;
+    background: transparent; color: var(--muted); font-size: 16px; line-height: 1;
+    display: grid; place-items: center;
+  }
+  .chat-suggest button.cs-close:hover { background: var(--hover); color: var(--ink); }
+  .chat-suggest button.cs-close:disabled { opacity: .45; cursor: not-allowed; background: transparent; }
   .chat-suggest .cs-topic {
     padding: 10px 12px 4px; font-size: 12.5px; line-height: 1.6; color: var(--ink);
   }
@@ -381,6 +394,25 @@
     font-size: 11.5px; padding: 2px 6px; border-radius: 6px;
     border: 1px solid var(--line-2); background: var(--panel-2); color: var(--ink); cursor: pointer;
   }
+  .chat-suggest .cs-pick {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 8px 12px 0; font-size: 11.5px; color: var(--muted);
+  }
+  .chat-suggest .cs-pick-label { flex: none; padding-top: 3px; }
+  .chat-suggest .cs-pick-options { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chat-suggest .cs-pick-option {
+    font-family: var(--sans); font-size: 11px; padding: 3px 8px;
+    border-radius: 999px; border: 1px solid var(--line-2);
+    background: var(--panel); color: var(--ink-2); cursor: pointer; transition: .12s;
+  }
+  .chat-suggest .cs-pick-option:hover:not(:disabled) {
+    background: var(--hover); color: var(--ink);
+  }
+  .chat-suggest .cs-pick-option.active {
+    border-color: var(--accent-line); background: var(--accent-dim);
+    color: var(--accent); font-weight: 600;
+  }
+  .chat-suggest .cs-pick-option:disabled { cursor: not-allowed; opacity: .55; }
   .chat-suggest .cs-surveys {
     display: flex; flex-direction: column; gap: 4px;
     margin: 10px 12px 0; padding: 8px; border-radius: 6px;
@@ -413,6 +445,11 @@
   }
   .chat-suggest .cs-primary:hover:not(:disabled) { filter: brightness(1.06); color: var(--accent-ink); }
   .chat-suggest.launched { opacity: .65; }
+  .chat-suggest-cancelled {
+    align-self: stretch; border: 1px dashed var(--line-2); border-radius: 9px;
+    background: var(--panel); color: var(--muted); font-size: 12px;
+    padding: 10px 12px;
+  }
 
   /* 对话内任务轨迹 */
   .chat-track {
@@ -661,6 +698,8 @@
   .log-item[data-kind="tool_start"] { border-left-color: var(--blue-line); }
   .log-item[data-kind="tool_end"] { border-left-color: var(--green-line); }
   .log-item[data-kind="tool_end"][data-err="1"] { border-left-color: var(--red); }
+  .log-item[data-kind="progress"] { border-left-color: var(--blue-line); }
+  .log-item[data-kind="progress"][data-err="1"] { border-left-color: var(--red); }
   .log-item[data-kind="error"] { border-left-color: var(--red); color: var(--red); }
   .log-item[data-kind="finished"] { border-left-color: var(--green); color: var(--green); }
   .log-item[data-kind="agent_end"] { color: var(--muted); }
@@ -814,7 +853,6 @@
   @media (max-width: 960px) {
     .split.artifact-open { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1.15fr); }
     .split.artifact-open .chatpane { border-right: 0; border-bottom: 1px solid var(--line); }
-    .pipeline { display: none; }
     .art-body, .tab-body { padding: 16px 14px 26px; }
   }
   @media (max-width: 760px) {
@@ -828,6 +866,7 @@
     .new-btn { margin-bottom: 10px; }
     .session-items { flex-direction: row; overflow-x: auto; flex: none; }
     .session-item { min-width: 160px; }
+    .session-item .s-del { opacity: 1; width: 22px; height: 22px; line-height: 21px; font-size: 15px; top: 7px; right: 4px; }
     .rail-foot { margin-top: 4px; flex-direction: row; align-items: center; }
     .user-row { flex: 1; min-width: 0; padding: 0; }
     /* 移动端保留模型设置入口：只显示 ⚙，隐藏模型名展示 */
@@ -1005,11 +1044,9 @@
           <span>选择会话后会加载已有产物；填写主题即可开始新的调研。</span>
         </div>
       </div>
-      <div class="pipeline"><div class="phases" id="phases"></div></div>
       <div class="bar-right chatbar-right">
-        <button class="tool-btn" id="export-report" type="button" title="导出 Markdown">导出</button>
         <button class="tool-btn artifact-toggle" id="artifact-toggle" type="button" title="展开/收起产物区" aria-expanded="false">
-          <span class="at-dot"></span>产物
+          产物<svg class="at-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M15 4v16"></path></svg>
         </button>
       </div>
     </header>
@@ -1184,10 +1221,10 @@
   "use strict";
 
   var PHASE_DEFS = {
-    plan: { label: "规划", sub: "Plan" },
-    collect: { label: "检索", sub: "Collect" },
-    outline: { label: "大纲", sub: "Outline" },
-    report: { label: "成稿", sub: "Report" }
+    plan: { label: "规划" },
+    collect: { label: "检索" },
+    outline: { label: "大纲" },
+    report: { label: "成稿" }
   };
   var MODE_PHASES = {
     deep: ["plan", "collect", "outline", "report"],
@@ -1218,7 +1255,6 @@
     liveCandidates: null,
     es: null,
     lastTopic: "",
-    suggestions: {},
     jobMode: "deep",
     cpHints: {},
     shownRuns: {},
@@ -1228,6 +1264,7 @@
     trackLines: null,
     trackNote: null,
     trackAnchor: null,
+    progressHost: null,
     timelineSeq: 0,
     currentEl: null,
     currentText: "",
@@ -1811,6 +1848,22 @@
     }
   }
 
+  function cancelSuggestionCard(card) {
+    var note = document.createElement("div");
+    note.className = "chat-suggest-cancelled";
+    note.textContent = "建议卡片已取消。";
+    card.parentNode.insertBefore(note, card);
+    card.remove();
+  }
+
+  function cancelPendingSuggestionCards() {
+    var box = el("chat-messages");
+    if (!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll(".chat-suggest:not(.launched)"), function (card) {
+      cancelSuggestionCard(card);
+    });
+  }
+
   function showSuggestion(ev) {
     var data;
     try {
@@ -1822,15 +1875,27 @@
     if (!sug || !MODE_LABEL[sug.mode]) return;
     if (state.running && state.source === "run") return;
 
-    var key = (state.session || "default") + "|" + sug.topic;
-    if (state.suggestions[key]) return;
-    state.suggestions[key] = true;
-
     var card = document.createElement("div");
     card.className = "chat-suggest";
     var head = document.createElement("div");
     head.className = "cs-title";
     head.textContent = "建议：" + (MODE_LABEL[sug.mode] || sug.mode);
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "cs-close";
+    close.title = "取消建议卡片";
+    close.setAttribute("aria-label", "取消建议卡片");
+    close.textContent = "×";
+    close.addEventListener("click", function () {
+      if (state.running) return;
+      cancelSuggestionCard(card);
+      api("/api/suggestion/dismiss", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session: state.session || "default", topic: sug.topic })
+      }).catch(function () {});
+    });
+    head.appendChild(close);
     card.appendChild(head);
 
     var topic = document.createElement("div");
@@ -1857,30 +1922,85 @@
     }
     card.appendChild(range);
 
+    // 卡片内可点击选项组：会议等级与档位都由用户直接点选
+    function makePicker(labelText, options, initialKey) {
+      var wrap = document.createElement("div");
+      wrap.className = "cs-pick";
+      var head = document.createElement("span");
+      head.className = "cs-pick-label";
+      head.textContent = labelText;
+      wrap.appendChild(head);
+      var group = document.createElement("div");
+      group.className = "cs-pick-options";
+      var keys = options.map(function (opt) { return opt.key; });
+      var current = keys.indexOf(initialKey) >= 0 ? initialKey : (keys[0] || "");
+      var buttons = options.map(function (opt) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cs-pick-option" + (opt.key === current ? " active" : "");
+        btn.textContent = opt.text;
+        btn.dataset.key = opt.key;
+        btn.setAttribute("aria-pressed", opt.key === current ? "true" : "false");
+        btn.addEventListener("click", function () {
+          current = opt.key;
+          buttons.forEach(function (item) {
+            var on = item.dataset.key === current;
+            item.classList.toggle("active", on);
+            item.setAttribute("aria-pressed", on ? "true" : "false");
+          });
+        });
+        group.appendChild(btn);
+        return btn;
+      });
+      wrap.appendChild(group);
+      card.appendChild(wrap);
+      return {
+        value: function () { return current; },
+        option: function () {
+          return options.filter(function (opt) { return opt.key === current; })[0] || null;
+        }
+      };
+    }
+
+    // 会议等级：模型按原话解析作为初始值，用户可在卡片里直接改选
     var rankInfo = sug.ranks || {};
-    var rank = document.createElement("div");
-    rank.className = "cs-range";
-    rank.innerHTML = "会议等级：<b>" + esc(rankInfo.label || "A/B 会（默认）") + "</b>" +
-      (rankInfo.explicit ? "（只收正式论文，不含预印本）" : "");
-    card.appendChild(rank);
+    var rankValues = Array.isArray(rankInfo.values)
+      ? rankInfo.values.map(function (v) { return String(v); })
+      : [];
+    if (!rankValues.length) {
+      rankValues = ["A", "B", "preprint"];
+    }
+    var rankKey = rankValues.slice().sort().join(",");
+    var rankOptions = [
+      { key: "A", text: "仅 A 会", values: ["A"] },
+      { key: "A,B", text: "仅 A 和 B 会", values: ["A", "B"] },
+      { key: "preprint", text: "仅预印本", values: ["preprint"] },
+      { key: "A,B,preprint", text: "A+B 会+预印本", values: ["A", "B", "preprint"] }
+    ];
+    if (!rankOptions.some(function (opt) { return opt.key === rankKey; })) {
+      rankOptions.push({
+        key: rankKey,
+        text: (rankInfo.label || "模型解析") + "（模型解析）",
+        values: rankValues
+      });
+    }
+    var rankPicker = makePicker("会议等级", rankOptions, rankKey);
+
+    function pickedRanks() {
+      var opt = rankPicker.option();
+      return {
+        values: opt ? opt.values.slice() : ["A", "B", "preprint"],
+        label: opt ? opt.text : "A/B 会（默认）",
+        explicit: true
+      };
+    }
 
     // 档位由用户在卡片里选，survey/deep 共用同一个选择，默认 mid
-    var levelWrap = document.createElement("label");
-    levelWrap.className = "cs-level";
-    var levelText = document.createElement("span");
-    levelText.textContent = "档位";
-    levelWrap.appendChild(levelText);
-    var levelPick = document.createElement("select");
-    levelPick.className = "cs-level-select";
-    [["low", "low · 快速"], ["mid", "mid · 均衡"], ["high", "high · 最全"]].forEach(function (pair) {
-      var option = document.createElement("option");
-      option.value = pair[0];
-      option.textContent = pair[1];
-      levelPick.appendChild(option);
-    });
-    levelPick.value = ["low", "mid", "high"].indexOf(sug.level) >= 0 ? sug.level : "mid";
-    levelWrap.appendChild(levelPick);
-    card.appendChild(levelWrap);
+    var levelPicker = makePicker("档位", [
+      { key: "low", text: "low · 快速" },
+      { key: "mid", text: "mid · 均衡" },
+      { key: "high", text: "high · 最全" }
+    ], ["low", "mid", "high"].indexOf(sug.level) >= 0 ? sug.level : "mid");
 
     // 复用已有清单：只在深度调研时生效，最多 3 份
     var reuseBox = document.createElement("div");
@@ -1902,7 +2022,7 @@
     primary.className = "cs-primary";
     primary.textContent = "开始" + (MODE_LABEL[sug.mode] || "");
     primary.addEventListener("click", function () {
-      launchFromSuggestion(sug.mode, levelPick.value, sug.topic, card, sug.timeframe, sug.ranks);
+      launchFromSuggestion(sug.mode, levelPicker.value(), sug.topic, card, sug.timeframe, pickedRanks());
     });
     actions.appendChild(primary);
 
@@ -1910,16 +2030,9 @@
     var alt = document.createElement("button");
     alt.textContent = "改用" + (MODE_LABEL[altMode] || "");
     alt.addEventListener("click", function () {
-      launchFromSuggestion(altMode, levelPick.value, sug.topic, card, sug.timeframe, sug.ranks);
+      launchFromSuggestion(altMode, levelPicker.value(), sug.topic, card, sug.timeframe, pickedRanks());
     });
     actions.appendChild(alt);
-
-    var skip = document.createElement("button");
-    skip.textContent = "不用了";
-    skip.addEventListener("click", function () {
-      card.remove();
-    });
-    actions.appendChild(skip);
 
     card.appendChild(actions);
     var box = el("chat-messages");
@@ -2002,6 +2115,11 @@
       anchor = anchor.previousElementSibling;
     }
     state.trackAnchor = anchor || null;
+    var sender = anchor ? anchor.previousElementSibling : null;
+    while (sender && !(sender.classList && sender.classList.contains("chat-sender"))) {
+      sender = sender.previousElementSibling;
+    }
+    state.progressHost = sender || null;
     startRun({
       fromSuggestion: true, topic: topic, mode: mode, level: level,
       timeframe: timeframe, ranks: ranks, survey_ids: surveyIds
@@ -2034,6 +2152,7 @@
     state.timelineSeq = seq;
     var box = el("chat-messages");
     box.innerHTML = "";
+    state.progressHost = null;
     state.shownRuns = {};
     state.track = null;
     state.trackLines = null;
@@ -2041,7 +2160,7 @@
     state.trackAnchor = null;
     state.levelLines = {};
     state.levelErrors = {};
-    api("/api/timeline?session=" + encodeURIComponent(state.session)).then(function (res) {
+    return api("/api/timeline?session=" + encodeURIComponent(state.session)).then(function (res) {
       // 期间又切了会话或删了会话：丢弃这次旧响应，避免把旧对话重新贴回来
       if (seq !== state.timelineSeq) return;
       if (!res.ok) return;
@@ -2052,17 +2171,37 @@
       (res.runs || []).forEach(function (run) {
         entries.push({ kind: "run", ts: Number(run.ts) || 0, order: entries.length, item: run });
       });
+      (res.cancelled_suggestions || []).forEach(function (item) {
+        entries.push({ kind: "cancelled", ts: Number(item.ts) || 0, order: entries.length });
+      });
       entries.sort(function (a, b) {
         return a.ts !== b.ts ? a.ts - b.ts : a.order - b.order;
       });
       entries.forEach(function (entry) {
-        if (entry.kind === "run") {
+        if (entry.kind === "cancelled") {
+          var note = document.createElement("div");
+          note.className = "chat-suggest-cancelled";
+          note.textContent = "建议卡片已取消。";
+          box.appendChild(note);
+        } else if (entry.kind === "run") {
           if (entry.item.run_id) state.shownRuns[entry.item.run_id] = true;
           renderRunCard(entry.item);
         } else {
           appendChatBubble(entry.item.role === "user" ? "user" : "assistant", entry.item.content);
         }
       });
+      // 记录最后一条助手消息及其头像行作为进度/轨迹卡片的原位置锚点
+      var assistantNodes = box.querySelectorAll(".chat-msg.assistant");
+      var lastAssistant = assistantNodes.length ? assistantNodes[assistantNodes.length - 1] : null;
+      var lastSender = lastAssistant ? lastAssistant.previousElementSibling : null;
+      while (lastSender && !(lastSender.classList && lastSender.classList.contains("chat-sender"))) {
+        lastSender = lastSender.previousElementSibling;
+      }
+      state.trackAnchor = lastAssistant || null;
+      state.progressHost = lastSender || null;
+      if (res.suggestion) {
+        showSuggestion({ content: JSON.stringify({ suggestion: res.suggestion }) });
+      }
     });
   }
 
@@ -2168,6 +2307,7 @@
       openSettings();
       return;
     }
+    cancelPendingSuggestionCards();
     state.source = "chat";
     state.running = true;
     setRunning(true);
@@ -2261,21 +2401,54 @@
   /* ---------- 阶段卡片（按 mode 渲染不同阶段集合） ---------- */
   var phaseCards = {};
 
+  function clearPhaseBox() {
+    var old = document.getElementById("phases");
+    if (!old) return;
+    var parent = old.parentNode;
+    parent.removeChild(old);
+    if (parent && parent.classList && parent.classList.contains("chat-progress") && parent.parentNode) {
+      parent.parentNode.removeChild(parent);
+    }
+  }
+
+  function createPhaseBox() {
+    var box = document.createElement("div");
+    box.className = "phases";
+    box.id = "phases";
+    var host = state.progressHost;
+    if (host && host.parentNode) {
+      host.appendChild(box);
+      return box;
+    }
+    var msgs = el("chat-messages");
+    if (!msgs) return null;
+    var row = document.createElement("div");
+    row.className = "chat-progress";
+    var avatar = document.createElement("img");
+    avatar.className = "chat-avatar";
+    avatar.src = "/vendor/litagent-agent.png";
+    avatar.alt = "LitAgent";
+    row.appendChild(avatar);
+    row.appendChild(box);
+    msgs.appendChild(row);
+    return box;
+  }
+
   function buildPhases(mode) {
     var ids = MODE_PHASES[mode] || [];
-    var box = el("phases");
-    box.innerHTML = "";
-    box.style.gridTemplateColumns = ids.length ? "repeat(" + ids.length + ", 1fr)" : "";
+    clearPhaseBox();
     phaseCards = {};
+    if (!ids.length) return;
+    var box = createPhaseBox();
+    if (!box) return;
     ids.forEach(function (id, index) {
-      var def = PHASE_DEFS[id] || { label: id, sub: id };
+      var def = PHASE_DEFS[id] || { label: id };
       var card = document.createElement("div");
       card.className = "phase";
       card.dataset.status = "pending";
       card.innerHTML =
         '<div class="top"><span class="idx">' + (index + 1) +
-        '</span><span class="dot"></span><span class="name">' + def.label +
-        '</span><span class="sub">' + def.sub + '</span></div>' +
+        '</span><span class="name">' + def.label + '</span></div>' +
         '<div class="state">等待</div>';
       box.appendChild(card);
       phaseCards[id] = card;
@@ -2306,8 +2479,6 @@
     } else if (info.reading) {
       text = "精读 " + info.reading.index + "/" + info.reading.total +
         " · " + (info.reading.arxiv_id || "");
-    } else if (status === "done" && info.fromDisk) {
-      text = "已落盘";
     } else if (status === "done") {
       var parts = [];
       if (info.steps) parts.push(info.steps + " 步");
@@ -2315,7 +2486,7 @@
       if (tokens) parts.push(fmt(tokens) + " tokens");
       if (parts.length) text = parts.join(" · ");
     } else if (status === "skipped") {
-      text = info.count ? "复用 " + info.count + " 条证据" : "复用已落盘产物";
+      text = info.count ? "复用 " + info.count + " 条证据" : "复用产物";
     } else if (status === "stopped") {
       text = info.count ? "已停止 · 归档 " + fmt(info.count) + " 篇" : "已停止";
     } else if (status === "retry" || status === "degraded" || status === "failed") {
@@ -2366,7 +2537,54 @@
     return group;
   }
 
+  function progressLogBody(p) {
+    var level = p.level || "";
+    var label = LEVEL_LABEL[level] ? level + " " + LEVEL_LABEL[level] : level;
+    switch (p.event) {
+      case "level":
+        return "开始 " + esc(label || "检索") + "：共 " + esc(p.level_total || 0) +
+          " 条检索式" + (p.total ? "（总 " + esc(p.total) + " 条）" : "");
+      case "query_start":
+        return "检索式 " + esc(p.index || "-") + "/" + esc(p.total || "-") +
+          " · " + esc(label) + '：<code>' + esc(p.query || "") + "</code>";
+      case "request":
+        return "请求 " + esc(label) + " 第 " + esc(p.page || 1) + " 页（取 " +
+          esc(p.wanted || "-") + " 条）：<code>" + esc(p.query || "") + "</code>";
+      case "error":
+        return esc(label) + " 检索失败：" + esc(progressErrorText(p.error)) +
+          (p.duration != null ? "（" + esc(p.duration) + " 秒）" : "");
+      case "query_done":
+        var parts = ["新增 " + esc(p.added || 0) + " 篇"];
+        if (p.filtered) parts.push("范围过滤 " + esc(p.filtered) + " 篇");
+        parts.push("累计 " + esc(p.count || 0) + " 篇");
+        if (p.duration != null) parts.push(esc(p.duration) + " 秒");
+        return "完成检索式 " + esc(p.index || "-") + "/" + esc(p.total || "-") +
+          " · " + esc(label) + "：" + parts.join(" · ");
+      case "publish_check_start":
+        return "发表核验开始：OpenAlex / comment 核验 " + esc(p.total || 0) + " 篇";
+      case "publish_check_item":
+        return "发表核验 " + esc(p.index || "-") + "/" + esc(p.total || "-") + " · " +
+          esc(p.arxiv_id || "") + "：" +
+          (p.matched ? "OpenAlex 已匹配" : (p.starred ? "comment 待确认（*）" : "未匹配")) +
+          " · 已保留 " + esc(p.kept || 0) + " 篇";
+      case "publish_check_done":
+        return "发表核验完成：保留 " + esc(p.count || 0) + " / 原始 " +
+          esc(p.raw_count || 0) + " 篇 · OpenAlex 匹配 " + esc(p.openalex_matched || 0) +
+          " 篇 · comment 待确认 " + esc(p.starred || 0) + " 篇（*）· 剔除 " +
+          esc(p.dropped || 0) + " 篇" +
+          (p.errors ? " · 错误 " + esc(p.errors) + " 次" : "") +
+          (p.stopped ? " · 已停止" : "");
+      default:
+        return "";
+    }
+  }
+
   function addLog(payload) {
+    var body = "";
+    if (payload.kind === "progress") {
+      body = progressLogBody(payload);
+      if (!body) return;
+    }
     var group = thinkGroup(payload.phase);
     var item = document.createElement("div");
     item.className = "log-item";
@@ -2377,50 +2595,51 @@
     var stage = payload.phase
       ? '<span class="log-stage">' + esc(PHASE_LABEL[payload.phase] || payload.phase) + "</span>"
       : "";
-    var body = "";
 
-    switch (payload.kind) {
-      case "phase":
-        body = (PHASE_LABEL[payload.phase] || payload.phase) + " · " +
-          (STATUS_LABEL[payload.status] || payload.status);
-        var problems = (payload.info || {}).problems || [];
-        if (problems.length) body += " — " + esc(problems.join("；"));
-        break;
-      case "turn":
-        body = "第 " + payload.step + " 轮推理";
-        break;
-      case "message":
-        body = payload.content ? "模型输出：" + esc(payload.content) : "模型返回工具调用";
-        if (payload.tool_calls && payload.tool_calls.length) {
-          body += "（" + esc(payload.tool_calls.join("、")) + "）";
-        }
-        break;
-      case "tool_start":
-        body = "调用 <code>" + esc(payload.tool) + "</code> " +
-          '<span class="arg">' + esc(payload.arguments) + "</span>";
-        break;
-      case "tool_end":
-        body = (payload.error ? "返回错误 " : "返回结果 ") +
-          '<span class="arg">' + esc(payload.content) + "</span>";
-        break;
-      case "compacted":
-        body = "上下文压缩 " + payload.before + " → " + payload.after + " 条消息";
-        break;
-      case "agent_end":
-        body = "本轮结束 · " + esc(payload.stop_reason) + " · " + payload.steps +
-          " 步 · " + fmt((payload.usage || {}).total_tokens) + " tokens";
-        break;
-      case "agent_start":
-        body = "开始推理（上下文 " + payload.messages + " 条消息）";
-        break;
-      case "error":
-        body = "出错：" + esc(payload.message);
-        break;
-      case "finished":
-        body = payload.ok ? "工作流完成" : "工作流失败";
-        break;
-      default:
-        body = esc(payload.kind);
+    if (payload.kind !== "progress") {
+      switch (payload.kind) {
+        case "phase":
+          body = (PHASE_LABEL[payload.phase] || payload.phase) + " · " +
+            (STATUS_LABEL[payload.status] || payload.status);
+          var problems = (payload.info || {}).problems || [];
+          if (problems.length) body += " — " + esc(problems.join("；"));
+          break;
+        case "turn":
+          body = "第 " + payload.step + " 轮推理";
+          break;
+        case "message":
+          body = payload.content ? "模型输出：" + esc(payload.content) : "模型返回工具调用";
+          if (payload.tool_calls && payload.tool_calls.length) {
+            body += "（" + esc(payload.tool_calls.join("、")) + "）";
+          }
+          break;
+        case "tool_start":
+          body = "调用 <code>" + esc(payload.tool) + "</code> " +
+            '<span class="arg">' + esc(payload.arguments) + "</span>";
+          break;
+        case "tool_end":
+          body = (payload.error ? "返回错误 " : "返回结果 ") +
+            '<span class="arg">' + esc(payload.content) + "</span>";
+          break;
+        case "compacted":
+          body = "上下文压缩 " + payload.before + " → " + payload.after + " 条消息";
+          break;
+        case "agent_end":
+          body = "本轮结束 · " + esc(payload.stop_reason) + " · " + payload.steps +
+            " 步 · " + fmt((payload.usage || {}).total_tokens) + " tokens";
+          break;
+        case "agent_start":
+          body = "开始推理（上下文 " + payload.messages + " 条消息）";
+          break;
+        case "error":
+          body = "出错：" + esc(payload.message);
+          break;
+        case "finished":
+          body = payload.ok ? "工作流完成" : "工作流失败";
+          break;
+        default:
+          body = esc(payload.kind);
+      }
     }
 
     item.innerHTML = '<span class="log-time">' + time + "</span>" + stage +
@@ -3076,6 +3295,7 @@
   function handleEvent(payload) {
     if (payload.kind === "progress") {
       trackProgress(payload);
+      addLog(payload);
       return;
     }
     if (payload.kind === "queued") {
@@ -3191,7 +3411,6 @@
         Array.prototype.forEach.call(state.activeCard.querySelectorAll("button"), function (btn) {
           btn.disabled = false;
         });
-        delete state.suggestions[(state.session || "default") + "|" + (state.activeTopic || "")];
       }
       appendTimelineRuns();
       refreshMe();
@@ -3351,6 +3570,16 @@
     Array.prototype.forEach.call(
       sessionItems.querySelectorAll(".session-item"),
       function (item) { item.disabled = running; }
+    );
+    // 运行期间锁定所有建议卡片；结束后仅恢复未启动卡片的可操作性
+    Array.prototype.forEach.call(
+      document.querySelectorAll("#chat-messages .chat-suggest"),
+      function (card) {
+        if (!running && card.classList.contains("launched")) return;
+        Array.prototype.forEach.call(card.querySelectorAll("button, select, input"), function (control) {
+          control.disabled = running;
+        });
+      }
     );
     updateMeta();
   }
@@ -3523,6 +3752,7 @@
         if (item.evidence) meta.push(item.evidence + " 证据");
         if (item.report) meta.push("报告");
         if (item.surveys) meta.push(item.surveys + " 清单");
+        if (!meta.length && item.messages) meta.push(item.messages + " 轮对话");
 
         var title = item.title || item.name;
         var option = document.createElement("option");
@@ -3534,7 +3764,7 @@
         btn.type = "button";
         btn.className = "session-item" + (item.temporary ? " temp" : "");
         btn.dataset.session = item.name;
-        btn.innerHTML = '<span class="s-name">' + esc(title) +
+        btn.innerHTML = '<span class="s-name"><span class="s-title">' + esc(title) + "</span>" +
           (item.temporary ? '<span class="tag-temp">临时</span>' : "") + "</span>" +
           '<span class="s-meta">' + esc(meta.join(" · ") || "空会话") + "</span>";
         var del = document.createElement("span");
@@ -3546,7 +3776,7 @@
           event.stopPropagation();
           deleteSession(item.name, title);
         });
-        btn.querySelector(".s-name").appendChild(del);
+        btn.appendChild(del);
         btn.addEventListener("click", function () {
           selectSession(item.name);
         });
@@ -3607,8 +3837,9 @@
         renderIdle();
         state.timelineSeq = (state.timelineSeq || 0) + 1;
         el("chat-messages").innerHTML = "";
-        loadTimeline();
-        loadArtifacts(state.session);
+        loadTimeline().then(function () {
+          loadArtifacts(state.session);
+        });
       }
       refreshSessions();
     }).catch(function (err) {
@@ -3625,9 +3856,10 @@
     state.sessionTitle = info.title || name;
     state.sessionTemporary = !!info.temporary;
     markActiveSession(name);
-    loadTimeline();
     refreshSurveys(name);
-    loadArtifacts(name);
+    loadTimeline().then(function () {
+      if (state.session === name) loadArtifacts(name);
+    });
     discardTempSession(previous, previousTemp).then(function () {
       refreshSessions();
     });
@@ -3642,16 +3874,6 @@
       themeBtn.title = light ? "当前白色背景，点击切换黑色" : "当前黑色背景，点击切换白色";
     }
     try { localStorage.setItem("litagent-theme", light ? "light" : "dark"); } catch (err) {}
-  }
-
-  function exportReport() {
-    if (!state.result || !state.result.report) {
-      setHint("当前会话没有可导出的报告", true);
-      return;
-    }
-    var run = state.result.run_id ? "&run=" + encodeURIComponent(state.result.run_id) : "";
-    window.open("/api/file?session=" + encodeURIComponent(state.session) +
-      "&name=report" + run, "_blank");
   }
 
   function autoGrowTopic() {
@@ -3739,7 +3961,6 @@
     el("artifact-close").addEventListener("click", function () {
       setArtifactOpen(false);
     });
-    el("export-report").addEventListener("click", exportReport);
 
     renderIdle();
     setArtifactOpen(false);
@@ -3810,40 +4031,45 @@
         if (status.job && !status.job.done) {
           state.jobId = status.job.id;
           state.running = true;
+          state.source = "run";
           setRunning(true);
-          resetPhases(state.mode);
-          Object.keys(status.job.stages).forEach(function (key) {
-            setPhase(key, status.job.stages[key], {});
-          });
-          state.trackAnchor = null;
-          loadTimeline();
-          trackStart(status.job);
           setHint("检测到正在运行的任务，已重新接入事件流。");
           setArtifactOpen(true);
           showTab("log");
-          connectEvents(status.job.id, 0);
+          loadTimeline().then(function () {
+            if (!state.running || state.jobId !== status.job.id) return;
+            resetPhases(state.mode);
+            Object.keys(status.job.stages).forEach(function (key) {
+              setPhase(key, status.job.stages[key], {});
+            });
+            trackStart(status.job);
+            connectEvents(status.job.id, 0);
+          });
         } else if (status.job && status.job.done) {
-          if (!Object.keys(phaseCards).length ||
-              Object.keys(phaseCards).join(",") !== (MODE_PHASES[state.mode] || []).join(",")) {
-            buildPhases(state.mode);
-          }
-          Object.keys(status.job.stages).forEach(function (key) {
-            var stageStatus = status.job.stages[key];
-            if (stageStatus === "start") {
-              setPhase(key, "failed", { problems: [status.job.error || "任务已中断"] });
+          loadTimeline().then(function () {
+            if (!Object.keys(phaseCards).length ||
+                Object.keys(phaseCards).join(",") !== (MODE_PHASES[state.mode] || []).join(",")) {
+              buildPhases(state.mode);
+            }
+            Object.keys(status.job.stages).forEach(function (key) {
+              var stageStatus = status.job.stages[key];
+              if (stageStatus === "start") {
+                setPhase(key, "failed", { problems: [status.job.error || "任务已中断"] });
+              } else {
+                setPhase(key, stageStatus, {});
+              }
+            });
+            if (status.job.error) {
+              setHint(status.job.error, true);
             } else {
-              setPhase(key, stageStatus, {});
+              loadResult(status.job.id);
             }
           });
-          loadTimeline();
-          if (status.job.error) {
-            setHint(status.job.error, true);
-          } else {
-            loadResult(status.job.id);
-          }
         } else {
-          loadTimeline();
-          loadArtifacts(state.session);
+          var bootSession = state.session;
+          loadTimeline().then(function () {
+            if (state.session === bootSession) loadArtifacts(bootSession);
+          });
         }
       });
     }).catch(function () {

@@ -9,7 +9,11 @@ from litagent.timeframe import (
     timeframe_payload,
 )
 from litagent.tools.base import Tool
-from litagent.venues import default_rank_scope, rank_scope_from_values
+from litagent.venues import (
+    default_rank_scope,
+    rank_scope_from_values,
+    rank_scope_values,
+)
 from litagent.workspace import session_dir
 
 MODES = ("survey", "deep")
@@ -99,7 +103,7 @@ def propose_run(
             "reason": " ".join(str(reason or "").split())[:200],
             "timeframe": timeframe_payload(frame),
             "ranks": {
-                "values": list(ranks.ranks),
+                "values": rank_scope_values(ranks),
                 "label": ranks.label,
                 "explicit": bool(ranks.explicit),
             },
@@ -159,10 +163,12 @@ PROPOSE_TOOL = Tool(
             },
             "venue_ranks": {
                 "type": "array",
-                "items": {"type": "string", "enum": ["A", "B", "C"]},
+                "items": {"type": "string", "enum": ["A", "B", "C", "preprint"]},
                 "description": (
-                    "用户指定的会议等级，如「只要 A 会」填 [\"A\"]、「A 和 B 会」填 [\"A\",\"B\"]；"
-                    "没提等级时留空数组。填写后只收这些等级的正式论文，不再收预印本。"
+                    "用户指定的会议等级与预印本要求：如「只要 A 会」填 [\"A\"]、"
+                    "「A 和 B 会」填 [\"A\",\"B\"]、「只要预印本」填 [\"preprint\"]、"
+                    "「A/B 会加预印本」填 [\"A\",\"B\",\"preprint\"]；没提等级时留空数组。"
+                    "只填等级时只收这些等级的正式论文；加 \"preprint\" 才收预印本。"
                 ),
             },
             "survey_ids": {

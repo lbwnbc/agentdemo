@@ -42,7 +42,13 @@ from litagent.runs import (
     read_records,
 )
 from litagent.run_spec import PRESETS, resolve
-from litagent.session import load_message_records, load_messages
+from litagent.session import (
+    append_suggestion_dismissed,
+    latest_pending_suggestion,
+    load_message_records,
+    load_messages,
+    suggestion_history,
+)
 from litagent.survey import read_index
 from litagent.timeframe import frame_from_parts
 from litagent.tools import build_default_registry
@@ -161,6 +167,19 @@ def _event_ts(value):
     return stamp.timestamp()
 
 
+def _cancel_pending_suggestions(session):
+    """用户发出新消息后、调用模型前，把当前会话所有未处理建议卡片标记为已取消。"""
+    runs = read_records(session, limit=50)
+    latest_run_ts = max([_event_ts(item.get("created_at")) for item in runs] or [0.0])
+    for item in suggestion_history():
+        if item.get("dismissed"):
+            continue
+        # 已经触发过任务的旧建议卡片不算待处理卡片
+        if _event_ts(item.get("created_at")) <= latest_run_ts:
+            continue
+        append_suggestion_dismissed(str(item["suggestion"].get("topic") or ""))
+
+
 def read_artifacts(session, run_id=None):
     """读取会话已落盘的工作流产物，用于页面直接预览历史结果。"""
     base = workflow_paths(session, run_id)
@@ -250,6 +269,30 @@ def _session_preview_title(path):
     return ""
 
 
+def _session_message_count(path):
+    """统计会话日志里的用户发言轮数，用于区分“有对话但暂无产物”的会话。"""
+    log = path / "session.jsonl"
+    if not log.exists():
+        return 0
+    count = 0
+    try:
+        with log.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                message = record.get("message") or {}
+                if record.get("type") == "message" and message.get("role") == "user":
+                    count += 1
+    except OSError:
+        return 0
+    return count
+
+
 def list_sessions():
     root = workspace_root()
     items = []
@@ -295,6 +338,7 @@ def list_sessions():
                 "report": report.exists(),
                 "evidence": count,
                 "surveys": len(surveys),
+                "messages": _session_message_count(path),
                 "survey_papers": sum(
                     int(item.get("count") or 0) for item in surveys
                 ),
@@ -915,6 +959,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/session/discard",
             "/api/session/delete",
             "/api/survey/delete",
+            "/api/suggestion/dismiss",
         ):
             # 未读取请求体就响应会污染 keep-alive 的下一帧，先排空再返回。
             self._discard_body()
@@ -940,6 +985,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._delete_session(payload)
         if parsed.path == "/api/survey/delete":
             return self._delete_survey(payload)
+        if parsed.path == "/api/suggestion/dismiss":
+            session = safe_session(payload.get("session"))
+            with bind(session=session):
+                append_suggestion_dismissed(payload.get("topic") or "")
+            return self._send_json({"ok": True})
 
         topic = " ".join(str(payload.get("topic") or "").split())
         if not topic:
@@ -1155,16 +1205,36 @@ class Handler(BaseHTTPRequestHandler):
                         "ts": _event_ts(record.get("created_at")),
                     }
                 )
+            pending = latest_pending_suggestion()
+            history = suggestion_history()
             runs = [
                 dict(item, ts=_event_ts(item.get("created_at")))
                 for item in read_records(session, limit=50)
             ]
+        latest_run_ts = max([item["ts"] for item in runs] or [0.0])
+        if pending and _event_ts(pending.get("created_at")) <= latest_run_ts:
+            pending = None
+        cancelled = []
+        for item in history:
+            if not item.get("dismissed"):
+                continue
+            suggest_ts = _event_ts(item.get("created_at"))
+            # 建议卡片是工具调用结果，随后才输出助手的最终回复；
+            # 占位应落在该条助手回复之后，而不是工具结果的时间点。
+            replies = [
+                msg["ts"]
+                for msg in messages
+                if msg.get("role") == "assistant" and msg.get("ts", 0) >= suggest_ts
+            ]
+            cancelled.append({"ts": min(replies) if replies else suggest_ts})
         return self._send_json(
             {
                 "ok": True,
                 "session": session,
                 "messages": messages,
                 "runs": runs,
+                "suggestion": pending.get("suggestion") if pending else None,
+                "cancelled_suggestions": cancelled,
             }
         )
 
@@ -1189,6 +1259,10 @@ class Handler(BaseHTTPRequestHandler):
             settings = _settings_from_llm(llm)
         except RuntimeError as exc:
             return self._send_json({"ok": False, "error": str(exc)}, 400)
+
+        # 在调用大模型生成回复前，先取消当前会话里尚未处理的建议卡片
+        with bind(user=user, session=session):
+            _cancel_pending_suggestions(session)
 
         client = OpenAICompatClient(settings)
         state = {"broken": False}
