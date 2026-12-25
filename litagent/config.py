@@ -1,6 +1,7 @@
-"""配置加载：只保留运行参数（超时、重试、压缩阈值）。
+"""配置加载：运行参数（超时、重试、压缩阈值）与免费额度使用的服务器凭据。
 
-模型凭据不再由服务器保存：Web 端每个请求必须自带 API Key / Base URL / 模型。
+Web 端未配置自有 Key 时使用服务器免费额度（LITAGENT_FREE_*）；
+用户在浏览器 ⚙ 配置自己的 Key 后改用自有凭据，不占免费额度。
 命令行（--eval 等）仍可用环境变量或 .env 提供凭据。
 """
 from __future__ import annotations
@@ -52,6 +53,25 @@ def env_settings():
         compact_threshold=int(
             os.environ.get("LITAGENT_COMPACT_THRESHOLD", Settings.compact_threshold)
         ),
+    )
+
+
+def free_settings():
+    """Web 每日免费额度使用的服务器模型配置；未配置 Key 时返回 None。"""
+    _load_dotenv()
+    api_key = os.environ.get("LITAGENT_FREE_API_KEY", "").strip()
+    if not api_key:
+        return None
+    env = env_settings()
+    return Settings(
+        api_key=api_key,
+        base_url=os.environ.get("LITAGENT_FREE_BASE_URL", "").strip()
+        or "https://api.deepseek.com/v1",
+        model=os.environ.get("LITAGENT_FREE_MODEL", "").strip() or "deepseek-chat",
+        temperature=env.temperature,
+        timeout=env.timeout,
+        max_retries=env.max_retries,
+        compact_threshold=env.compact_threshold,
     )
 
 

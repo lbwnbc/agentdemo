@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from litagent import auth
+from litagent import auth, quota
 from litagent.chat import run_chat
 from litagent.compaction import compact_messages
 from litagent.config import (
@@ -30,6 +30,7 @@ from litagent.config import (
     Settings,
     _load_dotenv,
     env_settings,
+    free_settings,
 )
 from litagent.context import bind
 from litagent.llm.base import LLMError
@@ -717,17 +718,65 @@ class JobManager:
             tool_names = {}
             current_phase = {"name": "plan"}
             active_phase = {"name": None}
+            started = time.monotonic()
+            phase_started = {}
+            publish_started = {"t": None}
+            llm_wait = {"t": started}
+
+            def timing(label, **fields):
+                record = {
+                    "time": time.strftime("%H:%M:%S"),
+                    "label": label,
+                    "job": job.id,
+                    "session": job.session,
+                    "mode": job.spec.mode,
+                    "level": job.spec.level,
+                    "elapsed": round(time.monotonic() - started, 3),
+                }
+                record.update(fields)
+                print("[timing] " + json.dumps(record, ensure_ascii=False), flush=True)
 
             def on_event(event):
+                if event.type == AgentEvent.MESSAGE:
+                    now = time.monotonic()
+                    message = event.data.get("message") or {}
+                    usage = event.data.get("usage") or {}
+                    tools = ",".join(
+                        (call.get("function") or {}).get("name", "")
+                        for call in message.get("tool_calls") or []
+                    )
+                    timing(
+                        "llm_message",
+                        phase=current_phase["name"],
+                        seconds=round(now - llm_wait["t"], 3),
+                        tools=tools,
+                        total_tokens=usage.get("total_tokens"),
+                    )
+                    llm_wait["t"] = now
+                elif event.type == AgentEvent.TOOL_END:
+                    llm_wait["t"] = time.monotonic()
                 payload = _describe_event(event, tool_names)
                 payload["phase"] = current_phase["name"]
                 job.push(payload)
 
             def on_phase(name, status, info):
+                now = time.monotonic()
                 if status == "start":
+                    phase_started[name] = now
+                    timing("phase_start", phase=name)
                     current_phase["name"] = name
                     active_phase["name"] = name
                 elif status in ("done", "failed", "degraded", "skipped", "stopped"):
+                    began = phase_started.pop(name, None)
+                    timing(
+                        "phase_end",
+                        phase=name,
+                        status=status,
+                        seconds=round(now - began, 3) if began is not None else None,
+                        count=(info or {}).get("count"),
+                        raw_count=(info or {}).get("raw_count"),
+                        queries=(info or {}).get("queries"),
+                    )
                     if active_phase["name"] == name:
                         active_phase["name"] = None
                 payload = {
@@ -740,10 +789,48 @@ class JobManager:
 
             def on_progress(payload):
                 data = dict(payload or {})
+                event = data.get("event")
+                now = time.monotonic()
+                if event == "publish_check_start":
+                    publish_started["t"] = now
+                    began = phase_started.get("collect")
+                    timing(
+                        "publish_check_start",
+                        total=data.get("total"),
+                        phase_seconds=round(now - began, 3) if began is not None else None,
+                    )
+                elif event == "publish_check_done":
+                    began = publish_started["t"]
+                    timing(
+                        "publish_check_done",
+                        seconds=round(now - began, 3) if began is not None else None,
+                        count=data.get("count"),
+                        raw_count=data.get("raw_count"),
+                        dropped=data.get("dropped"),
+                        openalex_matched=data.get("openalex_matched"),
+                        starred=data.get("starred"),
+                        errors=data.get("errors"),
+                    )
+                    publish_started["t"] = None
+                elif event in ("level", "query_done", "error"):
+                    timing(
+                        event,
+                        phase=current_phase["name"],
+                        level=data.get("level"),
+                        query=data.get("query"),
+                        seconds=data.get("duration"),
+                        added=data.get("added"),
+                        count=data.get("count"),
+                        filtered=data.get("filtered"),
+                        total=data.get("total"),
+                        level_total=data.get("level_total"),
+                        error=data.get("error"),
+                    )
                 data["kind"] = "progress"
                 data["phase"] = current_phase["name"]
                 job.push(data)
 
+            timing("job_start", topic=job.topic, run_id=job.run_id)
             try:
                 if not job.llm:
                     raise RuntimeError("任务缺少本机模型配置，请重新提交")
@@ -839,6 +926,12 @@ class JobManager:
                         "run_id": job.run_id,
                     }
                 )
+            finally:
+                timing(
+                    "job_end",
+                    status="failed" if job.error else ("stopped" if job.stopped else "done"),
+                    total_seconds=round(time.monotonic() - started, 3),
+                )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -859,8 +952,6 @@ class Handler(BaseHTTPRequestHandler):
 
         if route in ("/", "/index.html"):
             return self._send_static(STATIC_DIR / "index.html")
-        if route in ("/preview", "/preview.html", "/preview-element-plus.html"):
-            return self._send_static(STATIC_DIR / "preview-element-plus.html")
         if route.startswith("/vendor/"):
             name = route[len("/vendor/"):]
             if not name or "/" in name or "\\" in name or name.startswith("."):
@@ -1034,6 +1125,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"ok": False, "error": str(exc)}, 400)
 
         user = self._record["name"]
+        unlimited = bool(self._record.get("admin"))
+        charged = False
+        if not llm:
+            llm = self._free_llm()
+            if not llm:
+                return self._send_json(
+                    {"ok": False, "error": "服务器未配置免费模型，请在 ⚙ 中填写自己的 API Key"},
+                    503,
+                )
+            if not unlimited:
+                if not quota.consume(user, "task"):
+                    return self._send_json(
+                        {
+                            "ok": False,
+                            "error": "今日免费任务额度已用完（每天 {} 次，仅搜集与深度调研共用），"
+                            "请在 ⚙ 中填写自己的 API Key 后继续".format(quota.limits()["task"]),
+                            "quota_exhausted": True,
+                            "quota": quota.remaining(user),
+                        },
+                        402,
+                    )
+                charged = True
         if read_session_meta(session).get("temporary"):
             # 临时会话第一次发言：按内容生成主题，转为正常会话。
             write_session_meta(session, title=topic_label(topic), temporary=False)
@@ -1043,6 +1156,8 @@ class Handler(BaseHTTPRequestHandler):
                 topic, session, resume, spec, user=user, llm=llm
             )
         except RuntimeError as exc:
+            if charged:
+                quota.refund(user, "task")
             return self._send_json({"ok": False, "error": str(exc)}, 409)
         return self._send_json(
             {
@@ -1149,12 +1264,16 @@ class Handler(BaseHTTPRequestHandler):
         return self._me_payload(self._record)
 
     def _me_payload(self, record):
+        data = quota.remaining(record["name"])
+        if record.get("admin"):
+            data["unlimited"] = True
         return {
             "ok": True,
             "user": {
                 "name": record["name"],
                 "admin": bool(record.get("admin")),
             },
+            "quota": data,
         }
 
     def _default_session(self):
@@ -1164,23 +1283,32 @@ class Handler(BaseHTTPRequestHandler):
         return "default"
 
     def _llm_override(self):
-        """读取浏览器自带的本机模型配置；缺任何一项都直接拒绝，不回落到服务器。"""
+        """读取浏览器自带的本机模型配置；完全未填写时返回 None，走每日免费额度。"""
         key = str(self.headers.get("X-LLM-Key") or "").strip()
-        if not key:
-            raise ValueError("请先在 ⚙ 里填写自己的 API Key")
-        if len(key) > 400:
-            raise ValueError("API Key 过长")
         base = str(self.headers.get("X-LLM-Base") or "").strip().rstrip("/")
         model = str(self.headers.get("X-LLM-Model") or "").strip()
+        if not (key or base or model):
+            return None
+        if len(key) > 400:
+            raise ValueError("API Key 过长")
+        if not key:
+            raise ValueError("请在 ⚙ 补全自己的 API Key，或清除设置以使用每日免费额度")
         if not base:
-            raise ValueError("请先在 ⚙ 里填写 Base URL")
+            raise ValueError("请在 ⚙ 补全自己的 Base URL，或清除设置以使用每日免费额度")
         if not re.match(r"^https?://[^\s]+$", base):
             raise ValueError("Base URL 必须是 http(s) 地址")
         if not model:
-            raise ValueError("请先在 ⚙ 里填写模型名")
+            raise ValueError("请在 ⚙ 补全自己的模型名，或清除设置以使用每日免费额度")
         if len(model) > 120:
             raise ValueError("模型名过长")
         return {"api_key": key, "base_url": base, "model": model}
+
+    def _free_llm(self):
+        """服务器免费额度使用的模型配置；未配置时返回 None。"""
+        free = free_settings()
+        if free is None:
+            return None
+        return {"api_key": free.api_key, "base_url": free.base_url, "model": free.model}
 
     def _timeline(self, query):
         session = safe_session(query.get("session"))
@@ -1246,33 +1374,55 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"ok": False, "error": "消息过长（上限 4000 字）"}, 400)
         session = safe_session(payload.get("session"))
         user = self._record["name"]
+        unlimited = bool(self._record.get("admin"))
         try:
             llm = self._llm_override()
         except ValueError as exc:
             return self._send_json({"ok": False, "error": str(exc)}, 400)
+        charged = False
+        if not llm:
+            llm = self._free_llm()
+            if not llm:
+                return self._send_json(
+                    {"ok": False, "error": "服务器未配置免费模型，请在 ⚙ 中填写自己的 API Key"},
+                    503,
+                )
+            if not unlimited:
+                if not quota.consume(user, "chat"):
+                    return self._send_json(
+                        {
+                            "ok": False,
+                            "error": "今日免费对话轮次已用完（每天 {} 轮），"
+                            "请在 ⚙ 中填写自己的 API Key 后继续".format(quota.limits()["chat"]),
+                            "quota_exhausted": True,
+                            "quota": quota.remaining(user),
+                        },
+                        402,
+                    )
+                charged = True
         meta = read_session_meta(session)
         fresh = not (session_path(session) / "session.jsonl").exists()
         if meta.get("temporary") or (fresh and not meta.get("title")):
             # 临时会话或直接开聊的新会话：首次发言后按内容命名
             write_session_meta(session, title=topic_label(message), temporary=False)
-        try:
-            settings = _settings_from_llm(llm)
-        except RuntimeError as exc:
-            return self._send_json({"ok": False, "error": str(exc)}, 400)
+        settings = _settings_from_llm(llm)
 
         # 在调用大模型生成回复前，先取消当前会话里尚未处理的建议卡片
         with bind(user=user, session=session):
             _cancel_pending_suggestions(session)
 
         client = OpenAICompatClient(settings)
-        state = {"broken": False}
+        state = {"broken": False, "started": False}
         tool_names = {}
 
         def on_event(event):
+            if event.type == AgentEvent.MESSAGE:
+                state["started"] = True
             payload = _describe_event(event, tool_names, max_chars=6000)
             self._write_sse(payload, state)
 
         def on_delta(piece):
+            state["started"] = True
             self._write_sse({"kind": "delta", "content": piece}, state)
 
         self.send_response(200)
@@ -1295,6 +1445,9 @@ class Handler(BaseHTTPRequestHandler):
                     compactor=lambda history: compact_messages(history, client),
                     on_delta=on_delta,
                 )
+                if charged and not state["started"]:
+                    # 大模型没有给出任何回复时不扣对话轮次
+                    quota.refund(user, "chat")
                 self._write_sse(
                     {
                         "kind": "done",
@@ -1305,8 +1458,12 @@ class Handler(BaseHTTPRequestHandler):
                     state,
                 )
             except LLMError as exc:
+                if charged and not state["started"]:
+                    quota.refund(user, "chat")
                 self._write_sse({"kind": "error", "message": str(exc)}, state)
             except Exception as exc:
+                if charged and not state["started"]:
+                    quota.refund(user, "chat")
                 self._write_sse(
                     {
                         "kind": "error",
